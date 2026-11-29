@@ -1,0 +1,567 @@
+// Voice calls: ringing, answering, and the LiveKit audio connection.
+// Uses db, me, profiles and $ from app.js.
+
+let room = null;          // the LiveKit connection while in a call
+let currentCall = null;   // { id, otherId, role: 'caller' | 'callee', status }
+let callChannel = null;
+let ringTimer = null;
+let ringInterval = null;
+let ringAudio = null;
+let callClock = null;
+
+const RING_SECONDS = 30;
+
+// Screen share quality choices. Bitrate is how much data per second it sends.
+const QUALITY = {
+  '1080p30': { label: '1080p, 30 fps (best for text and code)', w: 1920, h: 1080, fps: 30, bitrate: 4000000, hint: 'detail' },
+  '1080p60': { label: '1080p, 60 fps (games and video)', w: 1920, h: 1080, fps: 60, bitrate: 7000000, hint: 'motion' },
+  '1440p30': { label: '1440p, 30 fps', w: 2560, h: 1440, fps: 30, bitrate: 7000000, hint: 'detail' },
+  '1440p60': { label: '1440p, 60 fps', w: 2560, h: 1440, fps: 60, bitrate: 12000000, hint: 'motion' },
+  '4k30': { label: '4K, 30 fps', w: 3840, h: 2160, fps: 30, bitrate: 12000000, hint: 'detail' },
+  '4k60': { label: '4K, 60 fps (needs fast internet)', w: 3840, h: 2160, fps: 60, bitrate: 20000000, hint: 'motion' },
+};
+let sharing = false;          // you are sharing your screen
+let remoteScreen = null;      // { track, el } when your friend is sharing
+let screenHidden = false;
+let screenStatsTimer = null;
+let renderCallBar = null;     // redraws the in-call bar
+let pickerSources = [];
+let pickedSourceId = null;
+let shareStats = '';          // what you're actually sending, shown in the call bar
+let shareStatsTimer = null;
+const nameOf = (id) => profiles[id] || 'Your friend';
+
+// ---------- Start / stop listening for calls ----------
+function startCalls() {
+  if (callChannel) db.removeChannel(callChannel);
+  callChannel = db
+    .channel('calls-' + me.id)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'calls' }, (p) => onCallInsert(p.new))
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'calls' }, (p) => onCallUpdate(p.new))
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        checkForRingingCalls();
+        setTimeout(checkForRingingCalls, 4000);
+      }
+    });
+}
+
+// Pick up a call that started ringing before live updates were ready.
+async function checkForRingingCalls() {
+  if (!me || currentCall) return;
+  const since = new Date(Date.now() - RING_SECONDS * 1000).toISOString();
+  const { data } = await db
+    .from('calls')
+    .select('*')
+    .eq('callee', me.id)
+    .eq('status', 'ringing')
+    .gt('created_at', since)
+    .order('created_at', { ascending: false })
+    .limit(1);
+  if (data && data[0]) onCallInsert(data[0]);
+}
+
+function stopCalls() {
+  if (currentCall) endCall('ended', null);
+  if (callChannel) { db.removeChannel(callChannel); callChannel = null; }
+}
+
+// ---------- Making a call ----------
+async function startCall(friendId) {
+  if (currentCall) return;
+  currentCall = { id: null, otherId: friendId, role: 'caller', status: 'ringing' };
+  updateCallButton();
+  showCallBar(`Calling ${nameOf(friendId)}...`, [['Cancel', () => endCall('ended', null), 'danger']]);
+
+  const { data, error } = await db.from('calls').insert({ caller: me.id, callee: friendId }).select().single();
+  if (error) {
+    console.error(error);
+    resetCall('Could not start the call.');
+    return;
+  }
+  if (!currentCall) {
+    // You hit Cancel before the call was created.
+    db.from('calls').update({ status: 'ended' }).eq('id', data.id).then(() => {});
+    return;
+  }
+  currentCall.id = data.id;
+  startRinging(false);
+  ringTimer = setTimeout(() => {
+    if (currentCall && currentCall.id === data.id && currentCall.status === 'ringing') {
+      endCall('missed', `${nameOf(friendId)} didn't answer.`);
+    }
+  }, RING_SECONDS * 1000);
+}
+
+// ---------- Getting a call ----------
+function onCallInsert(c) {
+  if (c.callee !== me.id || c.status !== 'ringing') return;
+  if (Date.now() - new Date(c.created_at).getTime() > RING_SECONDS * 1000) return;
+
+  if (currentCall) {
+    // Already busy on another call.
+    db.from('calls').update({ status: 'declined' }).eq('id', c.id).then(() => {});
+    return;
+  }
+
+  currentCall = { id: c.id, otherId: c.caller, role: 'callee', status: 'ringing' };
+  updateCallButton();
+  showIncoming(c.caller);
+  startRinging(true);
+  ringTimer = setTimeout(() => {
+    if (currentCall && currentCall.id === c.id && currentCall.status === 'ringing') {
+      resetCall(`Missed call from ${nameOf(c.caller)}.`);
+    }
+  }, RING_SECONDS * 1000);
+}
+
+function onCallUpdate(c) {
+  if (!currentCall || c.id !== currentCall.id) return;
+
+  if (c.status === 'accepted' && currentCall.role === 'caller' && currentCall.status === 'ringing') {
+    currentCall.status = 'accepted';
+    stopRinging();
+    joinRoom();
+    return;
+  }
+
+  if (['declined', 'ended', 'missed'].includes(c.status)) {
+    const other = nameOf(currentCall.otherId);
+    let msg = 'Call ended.';
+    if (c.status === 'declined' && currentCall.role === 'caller') msg = `${other} can't talk right now.`;
+    if (currentCall.status === 'ringing' && currentCall.role === 'callee') msg = `Missed call from ${other}.`;
+    resetCall(msg);
+  }
+}
+
+async function acceptCall() {
+  if (!currentCall) return;
+  const call = currentCall;
+  hideIncoming();
+  stopRinging();
+  const { error } = await db.from('calls').update({ status: 'accepted' }).eq('id', call.id);
+  if (currentCall !== call) return;
+  if (error) { console.error(error); resetCall('Could not answer the call.'); return; }
+  call.status = 'accepted';
+  joinRoom();
+}
+
+function declineCall() {
+  if (!currentCall) return;
+  const id = currentCall.id;
+  resetCall(null);
+  db.from('calls').update({ status: 'declined' }).eq('id', id).then(() => {});
+}
+
+// ---------- The audio connection ----------
+async function joinRoom() {
+  const call = currentCall;
+  showCallBar(`Connecting to ${nameOf(call.otherId)}...`, [['Hang up', () => endCall('ended', null), 'danger']]);
+
+  const { data, error } = await db.functions.invoke('livekit-token', { body: { call_id: call.id } });
+  if (currentCall !== call) return;
+  if (error || !data || !data.token) {
+    console.error(error || data);
+    endCall('ended', 'Could not connect the call.');
+    return;
+  }
+
+  const RoomEvent = LivekitClient.RoomEvent;
+  const r = new LivekitClient.Room({
+    audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    // Always send and receive full quality (it's a 1-on-1 call).
+    adaptiveStream: false,
+    dynacast: false,
+  });
+  room = r;
+
+  r.on(RoomEvent.TrackSubscribed, (track) => {
+    if (track.kind === 'audio') {
+      const el = track.attach();
+      el.classList.add('call-audio');
+      document.body.appendChild(el);
+    } else if (track.kind === 'video') {
+      showRemoteScreen(track, call);
+    }
+  });
+  r.on(RoomEvent.TrackUnsubscribed, (track) => {
+    if (track.kind === 'video') hideRemoteScreen();
+    track.detach().forEach((el) => el.remove());
+  });
+  r.on(RoomEvent.LocalTrackUnpublished, (pub) => {
+    if (pub.source === LivekitClient.Track.Source.ScreenShare) {
+      sharing = false;
+      stopShareStats();
+      if (renderCallBar) renderCallBar();
+    }
+  });
+  r.on(RoomEvent.ParticipantDisconnected, () => {
+    if (currentCall === call) endCall('ended', null);
+  });
+  r.on(RoomEvent.Disconnected, () => {
+    if (currentCall === call) resetCall('Call ended.');
+  });
+
+  try {
+    await r.connect(data.url, data.token);
+    if (currentCall !== call) { r.disconnect(); return; }
+    await r.localParticipant.setMicrophoneEnabled(true);
+  } catch (e) {
+    console.error(e);
+    endCall('ended', micProblem(e));
+    return;
+  }
+  if (currentCall === call) showInCall(call);
+}
+
+function micProblem(e) {
+  const n = e && e.name;
+  if (n === 'NotAllowedError') return 'Microphone is blocked. In Windows Settings, go to Privacy & security, then Microphone, and allow desktop apps.';
+  if (n === 'NotFoundError') return 'No microphone found. Plug one in and try again.';
+  return 'Could not connect the call.';
+}
+
+function showInCall(call) {
+  const started = Date.now();
+  let muted = false;
+  const render = () => {
+    if (currentCall !== call) return;
+    const s = Math.floor((Date.now() - started) / 1000);
+    const time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    const buttons = [[muted ? 'Unmute' : 'Mute', toggleMute, muted ? 'warn' : '']];
+    buttons.push(sharing ? ['Stop sharing', stopShare, 'warn'] : ['Share screen', openSharePicker, '']);
+    if (remoteScreen && screenHidden) buttons.push(['Show screen', showScreenAgain, '']);
+    buttons.push(['Hang up', () => endCall('ended', null), 'danger']);
+    const what = sharing ? ` (sharing your screen${shareStats ? ': ' + shareStats : ''})` : '';
+    showCallBar(`${nameOf(call.otherId)}  ${time}${what}`, buttons, true);
+  };
+  renderCallBar = render;
+  const toggleMute = async () => {
+    if (!room) return;
+    muted = !muted;
+    await room.localParticipant.setMicrophoneEnabled(!muted);
+    render();
+  };
+  render();
+  callClock = setInterval(render, 1000);
+}
+
+// ---------- Ending ----------
+function endCall(status, msg) {
+  if (!currentCall) return;
+  const id = currentCall.id;
+  resetCall(msg === undefined ? 'Call ended.' : msg);
+  if (id) db.from('calls').update({ status }).eq('id', id).then(() => {});
+}
+
+function resetCall(msg) {
+  stopRinging();
+  clearTimeout(ringTimer);
+  clearInterval(callClock);
+  hideIncoming();
+  currentCall = null;
+  renderCallBar = null;
+  sharing = false;
+  stopShareStats();
+  closeSharePicker();
+  hideRemoteScreen();
+  if (room) { const r = room; room = null; r.disconnect(); }
+  document.querySelectorAll('.call-audio').forEach((el) => el.remove());
+  updateCallButton();
+  if (msg) {
+    showCallBar(msg, []);
+    setTimeout(() => { if (!currentCall) hideCallBar(); }, 3500);
+  } else {
+    hideCallBar();
+  }
+}
+
+// ---------- Sharing your screen ----------
+async function openSharePicker() {
+  if (!room || sharing) return;
+  if (!window.screenPicker) { showCallBar('Screen sharing needs the desktop app.', []); return; }
+  pickerSources = await window.screenPicker.list();
+  pickedSourceId = null;
+
+  const grid = $('share-sources');
+  grid.innerHTML = '';
+  pickerSources.forEach((s) => {
+    const tile = document.createElement('button');
+    tile.className = 'source-tile';
+    const img = document.createElement('img');
+    img.src = s.thumb;
+    img.alt = '';
+    const label = document.createElement('span');
+    label.textContent = s.isScreen && s.width ? `${s.name} (${s.width} x ${s.height})` : s.name;
+    tile.append(img, label);
+    tile.addEventListener('click', () => pickSource(s.id));
+    tile.dataset.id = s.id;
+    grid.appendChild(tile);
+  });
+
+  const first = pickerSources.find((s) => s.isScreen) || pickerSources[0];
+  if (first) pickSource(first.id);
+  $('share-picker').classList.remove('hidden');
+}
+
+function pickSource(id) {
+  pickedSourceId = id;
+  document.querySelectorAll('.source-tile').forEach((t) => t.classList.toggle('selected', t.dataset.id === id));
+  const src = pickerSources.find((s) => s.id === id);
+
+  // Offer only the qualities this screen can actually do.
+  const sel = $('share-quality');
+  const keep = sel.value;
+  sel.innerHTML = '';
+  let best = null;
+  Object.entries(QUALITY).forEach(([key, q]) => {
+    const tooBig = src && src.isScreen && src.width && (src.width < q.w || src.height < q.h);
+    const opt = document.createElement('option');
+    opt.value = key;
+    opt.textContent = tooBig ? `${q.label} (your screen is smaller)` : q.label;
+    opt.disabled = !!tooBig;
+    sel.appendChild(opt);
+    if (!tooBig && q.fps === 30) best = key;
+  });
+  sel.value = keep && !sel.querySelector(`option[value="${keep}"]`).disabled ? keep : (best || '1080p30');
+  updateShareNote();
+  $('share-go').disabled = false;
+}
+
+function updateShareNote() {
+  const q = QUALITY[$('share-quality').value];
+  if (!q) return;
+  const gbPerHour = (q.bitrate * 3600) / 8 / 1e9;
+  const mbps = q.bitrate / 1e6;
+  $('share-note').textContent =
+    `Uses about ${gbPerHour.toFixed(1)} GB per hour of the 50 GB free each month, ` +
+    `and needs about ${mbps} Mbps of upload speed.`;
+}
+
+function closeSharePicker() {
+  $('share-picker').classList.add('hidden');
+}
+
+async function startShare() {
+  const q = QUALITY[$('share-quality').value];
+  const src = pickerSources.find((s) => s.id === pickedSourceId);
+  closeSharePicker();
+  if (!room || !q || !src) return;
+
+  // Never ask for more pixels than the screen has.
+  let w = q.w, h = q.h;
+  if (src.isScreen && src.width) { w = Math.min(w, src.width); h = Math.min(h, src.height); }
+
+  await window.screenPicker.choose(src.id);
+  try {
+    await room.localParticipant.setScreenShareEnabled(
+      true,
+      { audio: false, resolution: { width: w, height: h, frameRate: q.fps }, contentHint: q.hint },
+      {
+        videoCodec: 'h264', // most PCs have a graphics chip that speeds up H.264, which matters at 4K
+        simulcast: false,
+        screenShareEncoding: { maxBitrate: q.bitrate, maxFramerate: q.fps },
+        degradationPreference: q.hint === 'motion' ? 'maintain-framerate' : 'maintain-resolution',
+      },
+    );
+    sharing = true;
+    startShareStats();
+  } catch (e) {
+    console.error(e);
+    sharing = false;
+  }
+  if (renderCallBar) renderCallBar();
+}
+
+async function stopShare() {
+  if (room) {
+    try { await room.localParticipant.setScreenShareEnabled(false); } catch (e) { console.error(e); }
+  }
+  sharing = false;
+  stopShareStats();
+  if (renderCallBar) renderCallBar();
+}
+
+// Reads what the encoder is really sending, e.g. "3840 x 2160, 30 fps, graphics card".
+function startShareStats() {
+  stopShareStats();
+  shareStatsTimer = setInterval(async () => {
+    if (!room || !sharing) return;
+    const pub = [...room.localParticipant.trackPublications.values()]
+      .find((p) => p.source === LivekitClient.Track.Source.ScreenShare);
+    const sender = pub && pub.track && pub.track.sender;
+    if (!sender) return;
+    let out = null;
+    (await sender.getStats()).forEach((s) => { if (s.type === 'outbound-rtp') out = s; });
+    if (!out || !out.frameWidth) return;
+    const impl = out.encoderImplementation || '';
+    const hw = /MediaFoundation|NVENC|QuickSync|AMF|VideoToolbox|Hardware|D3D|ExternalEncoder/i.test(impl);
+    const sw = /OpenH264|libvpx|libaom|SimulcastEncoderAdapter \(libvpx/i.test(impl);
+    const who = hw ? ', graphics card' : sw ? ', processor' : '';
+    const why = out.qualityLimitationReason && out.qualityLimitationReason !== 'none'
+      ? ` (held back by ${out.qualityLimitationReason === 'cpu' ? 'computer speed' : 'internet speed'})` : '';
+    shareStats = `${out.frameWidth} x ${out.frameHeight}, ${Math.round(out.framesPerSecond || 0)} fps${who}${why}`;
+    if (renderCallBar) renderCallBar();
+  }, 2000);
+}
+
+function stopShareStats() {
+  clearInterval(shareStatsTimer);
+  shareStatsTimer = null;
+  shareStats = '';
+}
+
+// ---------- Watching your friend's screen ----------
+function showRemoteScreen(track, call) {
+  hideRemoteScreen();
+  const el = track.attach();
+  el.muted = true;
+  el.autoplay = true;
+  el.playsInline = true;
+  $('screen-video').appendChild(el);
+  remoteScreen = { track, el };
+  screenHidden = false;
+  $('screen-label').textContent = `${nameOf(call.otherId)}'s screen`;
+  $('screen-view').classList.remove('hidden');
+
+  // Show the real resolution and frame rate you're receiving.
+  let lastFrames = 0;
+  screenStatsTimer = setInterval(() => {
+    const q = el.getVideoPlaybackQuality ? el.getVideoPlaybackQuality() : null;
+    const frames = q ? q.totalVideoFrames : 0;
+    const fps = lastFrames ? frames - lastFrames : 0;
+    lastFrames = frames;
+    if (el.videoWidth) $('screen-stats').textContent = `${el.videoWidth} x ${el.videoHeight}${fps ? `, ${fps} fps` : ''}`;
+  }, 1000);
+  if (renderCallBar) renderCallBar();
+}
+
+function hideRemoteScreen() {
+  clearInterval(screenStatsTimer);
+  screenStatsTimer = null;
+  if (remoteScreen) {
+    remoteScreen.el.remove();
+    remoteScreen = null;
+  }
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  $('screen-view').classList.add('hidden');
+  $('screen-stats').textContent = '';
+  if (renderCallBar) renderCallBar();
+}
+
+function showScreenAgain() {
+  screenHidden = false;
+  $('screen-view').classList.remove('hidden');
+  if (renderCallBar) renderCallBar();
+}
+
+$('screen-hide').addEventListener('click', () => {
+  screenHidden = true;
+  $('screen-view').classList.add('hidden');
+  if (renderCallBar) renderCallBar();
+});
+$('screen-full').addEventListener('click', () => $('screen-video').requestFullscreen().catch(() => {}));
+$('screen-video').addEventListener('dblclick', () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else $('screen-video').requestFullscreen().catch(() => {});
+});
+$('share-cancel').addEventListener('click', closeSharePicker);
+$('share-go').addEventListener('click', startShare);
+$('share-quality').addEventListener('change', updateShareNote);
+
+// ---------- Ringing sound (made in code, no sound file needed) ----------
+function startRinging(incoming) {
+  stopRinging();
+  try {
+    ringAudio = new AudioContext();
+  } catch (e) { return; }
+  const beep = (freq, at, len) => {
+    const o = ringAudio.createOscillator();
+    const g = ringAudio.createGain();
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, ringAudio.currentTime + at);
+    g.gain.exponentialRampToValueAtTime(incoming ? 0.25 : 0.08, ringAudio.currentTime + at + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, ringAudio.currentTime + at + len);
+    o.connect(g).connect(ringAudio.destination);
+    o.start(ringAudio.currentTime + at);
+    o.stop(ringAudio.currentTime + at + len + 0.05);
+  };
+  const ring = () => {
+    if (!ringAudio) return;
+    if (incoming) { beep(880, 0, 0.35); beep(660, 0.45, 0.35); }
+    else { beep(440, 0, 0.8); }
+  };
+  ring();
+  ringInterval = setInterval(ring, incoming ? 2000 : 3000);
+}
+
+function stopRinging() {
+  clearInterval(ringInterval);
+  ringInterval = null;
+  if (ringAudio) { ringAudio.close().catch(() => {}); ringAudio = null; }
+}
+
+// ---------- Screen pieces ----------
+const BAR_ICONS = {
+  'Mute': 'i-mic', 'Unmute': 'i-mic-off', 'Share screen': 'i-monitor', 'Stop sharing': 'i-monitor',
+  'Show screen': 'i-expand', 'Hang up': 'i-phone-off', 'Cancel': 'i-x',
+};
+
+function iconEl(id) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', '#' + id);
+  svg.appendChild(use);
+  return svg;
+}
+
+function showCallBar(text, buttons, live) {
+  const bar = $('call-bar');
+  bar.innerHTML = '';
+  if (live) {
+    const dot = document.createElement('span');
+    dot.className = 'live';
+    bar.appendChild(dot);
+  }
+  const span = document.createElement('span');
+  span.className = 'bar-text';
+  span.textContent = text;
+  span.title = text;
+  bar.appendChild(span);
+  buttons.forEach(([label, fn, kind]) => {
+    const b = document.createElement('button');
+    if (BAR_ICONS[label]) b.appendChild(iconEl(BAR_ICONS[label]));
+    const t = document.createElement('span');
+    t.textContent = label;
+    b.appendChild(t);
+    if (kind) b.classList.add(kind);
+    b.addEventListener('click', fn);
+    bar.appendChild(b);
+  });
+  bar.classList.remove('hidden');
+}
+
+function hideCallBar() {
+  $('call-bar').classList.add('hidden');
+}
+
+function showIncoming(callerId) {
+  $('incoming-name').textContent = nameOf(callerId);
+  paintAvatar($('incoming-avatar'), callerId);
+  $('incoming').classList.remove('hidden');
+}
+
+function hideIncoming() {
+  $('incoming').classList.add('hidden');
+}
+
+function updateCallButton() {
+  const b = $('call-button');
+  if (b) b.disabled = !!currentCall;
+}
+
+$('incoming-accept').addEventListener('click', acceptCall);
+$('incoming-decline').addEventListener('click', declineCall);
+$('call-button').addEventListener('click', () => { if (activeFriendId) startCall(activeFriendId); });

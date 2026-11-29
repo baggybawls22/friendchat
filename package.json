@@ -1,0 +1,77 @@
+{
+  "name": "friendchat",
+  "version": "1.0.0",
+  "description": "Chat and calls with friends",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "start2": "electron . --profile=2",
+    "dist": "electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.119.2",
+    "livekit-client": "^2.25.0"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "productName": "FriendChat",
+  "author": "baggybawls22",
+  "build": {
+    "appId": "com.friendchat.app",
+    "productName": "FriendChat",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "app.js",
+      "calls.js",
+      "settings.js",
+      "config.js",
+      "index.html",
+      "style.css",
+      "icon.png",
+      "package.json",
+      "!node_modules/**/*",
+      "node_modules/@supabase/supabase-js/dist/umd/supabase.js",
+      "node_modules/livekit-client/dist/livekit-client.umd.js"
+    ],
+    "asar": true,
+    "compression": "maximum",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "FriendChat",
+      "installerIcon": "icon.ico",
+      "uninstallerIcon": "icon.ico",
+      "runAfterFinish": true,
+      "artifactName": "FriendChat-Setup.exe",
+      "deleteAppDataOnUninstall": false
+    },
+    "electronLanguages": [
+      "en-US"
+    ],
+    "publish": null
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/baggybawls22/friendchat.git"
+  }
+}

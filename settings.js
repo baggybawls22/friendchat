@@ -1,0 +1,202 @@
+// Settings: profile picture, your color, app theme and accent color.
+// Theme and accent are saved on this computer. Picture and color are saved
+// to your profile so friends see them.
+
+const THEMES = [
+  { id: 'midnight', name: 'Midnight', swatch: ['#15131f', '#24223a', '#8f7dff'] },
+  { id: 'ocean', name: 'Ocean', swatch: ['#0f1a24', '#1b2d3c', '#5b9dff'] },
+  { id: 'forest', name: 'Forest', swatch: ['#121a16', '#1f2c25', '#33d1a4'] },
+  { id: 'black', name: 'Black', swatch: ['#000000', '#17171b', '#f2f2f5'] },
+  { id: 'light', name: 'Light', swatch: ['#f6f5fb', '#ffffff', '#6d5df0'] },
+];
+
+const ACCENTS = [
+  { name: 'Violet', value: '' }, // the theme's own accent
+  { name: 'Blue', value: '#3b82f6' },
+  { name: 'Teal', value: '#0ea5a4' },
+  { name: 'Green', value: '#2f9e5b' },
+  { name: 'Orange', value: '#e0662a' },
+  { name: 'Red', value: '#e03a4f' },
+  { name: 'Pink', value: '#d9468f' },
+];
+
+// Hues offered for "Your color". null means "made from your username".
+const MY_COLORS = [null, 0, 25, 45, 95, 150, 185, 210, 255, 285, 320];
+
+function savedSetting(key, fallback) {
+  try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+}
+function saveSetting(key, value) {
+  try { localStorage.setItem(key, value); } catch {}
+}
+
+function applyLook() {
+  const root = document.documentElement;
+  root.dataset.theme = savedSetting('fc-theme', 'midnight');
+  const accent = savedSetting('fc-accent', '');
+  if (accent) root.style.setProperty('--accent', accent);
+  else root.style.removeProperty('--accent');
+}
+applyLook();
+
+function openSettings() {
+  paintAvatar($('settings-avatar'), me.id);
+  $('pic-remove').disabled = !avatarUrl[me.id];
+  $('pic-status').textContent = '';
+  renderMyColors();
+  renderThemes();
+  renderAccents();
+  $('settings').classList.remove('hidden');
+  $('settings-close').focus();
+}
+
+function closeSettings() {
+  $('settings').classList.add('hidden');
+}
+
+// ---------- Your color ----------
+function renderMyColors() {
+  const box = $('my-color');
+  box.innerHTML = '';
+  const current = colorOf[me.id] ?? null;
+  MY_COLORS.forEach((hue) => {
+    const b = document.createElement('button');
+    b.className = 'swatch' + (hue === current ? ' on' : '');
+    const shown = hue === null ? hueOf(myUsername) : hue;
+    b.style.setProperty('--h', shown);
+    if (hue === null) { b.classList.add('auto'); b.textContent = 'Auto'; }
+    b.title = hue === null ? 'Automatic, based on your username' : 'Use this color';
+    b.setAttribute('aria-pressed', String(hue === current));
+    b.addEventListener('click', () => setMyColor(hue));
+    box.appendChild(b);
+  });
+}
+
+async function setMyColor(hue) {
+  const before = colorOf[me.id] ?? null;
+  colorOf[me.id] = hue;
+  refreshPerson(me.id);
+  paintAvatar($('settings-avatar'), me.id);
+  renderMyColors();
+  const { error } = await db.from('profiles').update({ color: hue }).eq('id', me.id);
+  if (error) {
+    console.error(error);
+    colorOf[me.id] = before;
+    refreshPerson(me.id);
+    renderMyColors();
+  }
+}
+
+// ---------- Theme and accent ----------
+function renderThemes() {
+  const box = $('theme-list');
+  box.innerHTML = '';
+  const current = savedSetting('fc-theme', 'midnight');
+  THEMES.forEach((t) => {
+    const b = document.createElement('button');
+    b.className = 'theme-card' + (t.id === current ? ' on' : '');
+    b.setAttribute('aria-pressed', String(t.id === current));
+    const preview = document.createElement('span');
+    preview.className = 'theme-preview';
+    t.swatch.forEach((c) => {
+      const s = document.createElement('span');
+      s.style.background = c;
+      preview.appendChild(s);
+    });
+    const label = document.createElement('span');
+    label.textContent = t.name;
+    b.append(preview, label);
+    b.addEventListener('click', () => { saveSetting('fc-theme', t.id); applyLook(); renderThemes(); });
+    box.appendChild(b);
+  });
+}
+
+function renderAccents() {
+  const box = $('accent-list');
+  box.innerHTML = '';
+  const current = savedSetting('fc-accent', '');
+  ACCENTS.forEach((a) => {
+    const b = document.createElement('button');
+    b.className = 'swatch accent' + (a.value === current ? ' on' : '');
+    b.setAttribute('aria-pressed', String(a.value === current));
+    b.title = a.name;
+    b.setAttribute('aria-label', a.name);
+    if (a.value) b.style.background = a.value;
+    else b.classList.add('theme-accent');
+    b.addEventListener('click', () => { saveSetting('fc-accent', a.value); applyLook(); renderAccents(); });
+    box.appendChild(b);
+  });
+}
+
+// ---------- Profile picture ----------
+// Shrinks the picture to 256 x 256 before uploading, so it's small to store,
+// quick to load and light on memory for everyone who sees it.
+async function shrinkPicture(file) {
+  const bitmap = await createImageBitmap(file);
+  const size = 256;
+  const side = Math.min(bitmap.width, bitmap.height);
+  const sx = (bitmap.width - side) / 2;
+  const sy = (bitmap.height - side) / 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, size, size);
+  bitmap.close();
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not read that picture.'))), 'image/webp', 0.85));
+}
+
+async function uploadPicture(file) {
+  const status = $('pic-status');
+  if (!file) return;
+  if (!/^image\//.test(file.type)) { status.textContent = 'Pick a picture file (PNG, JPG, WebP or GIF).'; return; }
+  if (file.size > 20 * 1024 * 1024) { status.textContent = 'That picture is over 20 MB. Pick a smaller one.'; return; }
+  status.textContent = 'Uploading...';
+  $('pic-upload').disabled = true;
+  try {
+    const blob = await shrinkPicture(file);
+    const path = `${me.id}/avatar.webp`;
+    const { error } = await db.storage.from('avatars').upload(path, blob, {
+      upsert: true, contentType: 'image/webp', cacheControl: '3600',
+    });
+    if (error) throw error;
+    const { data } = db.storage.from('avatars').getPublicUrl(path);
+    const url = `${data.publicUrl}?v=${Date.now()}`; // new address so everyone sees the new picture
+    const { error: e2 } = await db.from('profiles').update({ avatar_url: url }).eq('id', me.id);
+    if (e2) throw e2;
+    avatarUrl[me.id] = url;
+    refreshPerson(me.id);
+    paintAvatar($('settings-avatar'), me.id);
+    $('pic-remove').disabled = false;
+    status.textContent = 'Picture updated.';
+  } catch (e) {
+    console.error(e);
+    status.textContent = 'Upload failed: ' + (e.message || 'try again.');
+  } finally {
+    $('pic-upload').disabled = false;
+    $('pic-file').value = '';
+  }
+}
+
+async function removePicture() {
+  const status = $('pic-status');
+  status.textContent = 'Removing...';
+  const { error } = await db.from('profiles').update({ avatar_url: null }).eq('id', me.id);
+  if (error) { status.textContent = 'Could not remove it: ' + error.message; return; }
+  db.storage.from('avatars').remove([`${me.id}/avatar.webp`]).then(() => {});
+  avatarUrl[me.id] = null;
+  refreshPerson(me.id);
+  paintAvatar($('settings-avatar'), me.id);
+  $('pic-remove').disabled = true;
+  status.textContent = 'Picture removed.';
+}
+
+$('open-settings').addEventListener('click', openSettings);
+$('settings-close').addEventListener('click', closeSettings);
+$('settings').addEventListener('click', (e) => { if (e.target === $('settings')) closeSettings(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('settings').classList.contains('hidden')) closeSettings(); });
+$('pic-upload').addEventListener('click', () => $('pic-file').click());
+$('pic-file').addEventListener('change', (e) => uploadPicture(e.target.files[0]));
+$('pic-remove').addEventListener('click', removePicture);
