@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('screenPicker', {
 
 contextBridge.exposeInMainWorld('wallpaper', {
   // Opens a file picker and copies your picture, GIF or video into the app's folder.
-  pick: () => ipcRenderer.invoke('wallpaper:pick'),
+  pick: (slot) => ipcRenderer.invoke('wallpaper:pick', slot || 'app'),
   // Deletes your custom background file.
-  clear: () => ipcRenderer.invoke('wallpaper:clear'),
+  clear: (slot) => ipcRenderer.invoke('wallpaper:clear', slot || 'app'),
 });

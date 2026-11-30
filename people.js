@@ -124,6 +124,8 @@ function fillUserMenu(id) {
   name.textContent = nameFor(id) || 'Unknown';
   head.append(makeAvatar(id, 'sm'), name);
   menu.appendChild(head);
+  const anchorNow = menuAnchor;
+  menu.appendChild(menuButton('i-user', 'View profile', () => { openProfile(id, anchorNow); }));
 
   // Your own tile: mic and sound.
   if (me && id === me.id) {
@@ -132,7 +134,7 @@ function fillUserMenu(id) {
       menu.appendChild(menuToggle('i-headphones-off', 'Deafen', deafened, async () => { await toggleDeafen(); refresh(); }));
       menu.appendChild(menuLine());
     }
-    menu.appendChild(menuButton('i-gear', 'Voice settings', () => { hideUserMenu(); openSettings(); }));
+    menu.appendChild(menuButton('i-gear', 'Voice settings', () => { hideUserMenu(); openSettings('voice'); }));
     return;
   }
 
@@ -331,7 +333,7 @@ async function renderBlocked() {
   if (error) { console.error(error); ul.appendChild(mutedItem("Couldn't load your blocked list.")); return; }
   const ids = (data || []).map((b) => b.blocked);
   if (!ids.length) { ul.appendChild(mutedItem("You haven't blocked anyone.")); return; }
-  const { data: ps } = await db.from('profiles').select('id, username, avatar_url, color').in('id', ids);
+  const { data: ps } = await db.from('profiles').select(PROFILE_COLS).in('id', ids);
   (ps || []).forEach(rememberProfile);
   ids.forEach((id) => {
     const li = document.createElement('li');

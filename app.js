@@ -7,6 +7,8 @@ let myUsername = '';
 let profiles = {};           // user id -> username
 let avatarUrl = {};          // user id -> profile picture address (if they set one)
 let colorOf = {};            // user id -> the color they picked (0-359), if any
+let cardOf = {};             // user id -> { bio, banner, nameStyle, cardColors, effect } for profile cards
+const PROFILE_COLS = 'id, username, avatar_url, color, bio, banner_url, name_style, card_colors, card_effect';
 let reactions = new Map();   // message id -> Map(emoji -> Set of user ids)
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
 let friendships = [];        // rows from the friendships table
@@ -18,6 +20,7 @@ let signUpMode = false;
 
 const MAX_MESSAGES_ON_SCREEN = 400; // older ones are dropped so memory stays flat
 let lastShown = { sender: null, time: 0, day: '' };
+let loadingHistory = false;
 
 // ---------- Avatars: everyone gets their own color ----------
 function hueOf(name) {
@@ -69,12 +72,17 @@ function rememberProfile(p) {
   profiles[p.id] = p.username;
   avatarUrl[p.id] = p.avatar_url || null;
   colorOf[p.id] = p.color === undefined ? null : p.color;
+  cardOf[p.id] = {
+    bio: p.bio || '', banner: p.banner_url || null, nameStyle: p.name_style || null,
+    cardColors: p.card_colors || null, effect: p.card_effect || '',
+  };
 }
 
 // Repaint everything showing this person after they change their picture or color.
 function refreshPerson(id) {
   document.querySelectorAll(`.avatar[data-uid="${id}"]`).forEach((el) => paintAvatar(el, id));
-  document.querySelectorAll(`.name-color[data-uid="${id}"]`).forEach((el) => el.style.setProperty('--h', hueFor(id)));
+  document.querySelectorAll(`.name-color[data-uid="${id}"]`).forEach((el) => paintName(el, id));
+  if (typeof refreshOpenCard === 'function') refreshOpenCard(id);
 }
 
 // ---------- Screens ----------
@@ -147,7 +155,7 @@ db.auth.onAuthStateChange((event, session) => {
 async function start(user) {
   me = user;
   showScreen('app');
-  const { data } = await db.from('profiles').select('id, username, avatar_url, color').eq('id', me.id).single();
+  const { data } = await db.from('profiles').select(PROFILE_COLS).eq('id', me.id).single();
   myUsername = data ? data.username : '';
   if (data) rememberProfile(data);
   $('me-name').textContent = myUsername;
@@ -184,8 +192,8 @@ async function loadFriends() {
   const ids = friendships.map(otherPerson);
   if (ids.length) {
     // Always refetch, so new pictures and colors show up.
-    const { data: ps } = await db.from('profiles').select('id, username, avatar_url, color').in('id', ids);
-    (ps || []).forEach((p) => { const changed = avatarUrl[p.id] !== (p.avatar_url || null) || colorOf[p.id] !== p.color; rememberProfile(p); if (changed) refreshPerson(p.id); });
+    const { data: ps } = await db.from('profiles').select(PROFILE_COLS).in('id', ids);
+    (ps || []).forEach((p) => { rememberProfile(p); refreshPerson(p.id); });
   }
   renderFriends();
 }
@@ -281,7 +289,7 @@ $('add-friend-form').addEventListener('submit', async (e) => {
   if (!username) return;
   if (username === myUsername) { status.textContent = "That's you."; return; }
 
-  const { data: p } = await db.from('profiles').select('id, username, avatar_url, color').eq('username', username).maybeSingle();
+  const { data: p } = await db.from('profiles').select(PROFILE_COLS).eq('username', username).maybeSingle();
   if (!p) { status.textContent = 'No one has that username.'; return; }
   rememberProfile(p);
 
@@ -321,6 +329,7 @@ async function openChat(friendId) {
   $('chat-name').textContent = profiles[friendId] || '';
   paintAvatar($('chat-avatar'), friendId);
   updateCallButton();
+  if (typeof chatLookChanged === 'function') { closeChatLook(); chatLookChanged(); } // this chat's own background and color
   hideReactBar(); // move the shared reaction bar out before clearing the list
   $('messages').innerHTML = '';
   shownMessageIds = new Set();
@@ -336,7 +345,9 @@ async function openChat(friendId) {
 
   if (activeFriendId !== friendId) return; // you clicked someone else while it loaded
   if (error) { console.error(error); return; }
+  loadingHistory = true; // old messages don't play the entrance animation
   (data || []).reverse().forEach(addMessage);
+  loadingHistory = false;
   scrollToBottom();
   $('message-input').focus();
   loadReactions((data || []).map((m) => m.id));
@@ -345,6 +356,7 @@ async function openChat(friendId) {
 function closeChat() {
   hideReactBar();
   activeFriendId = null;
+  if (typeof chatLookChanged === 'function') { closeChatLook(); chatLookChanged(); }
   $('chat-panel').classList.add('hidden');
   $('chat-empty').classList.remove('hidden');
 }
@@ -374,26 +386,29 @@ function addMessage(m) {
   const senderName = nameFor(m.sender);
   const li = document.createElement('li');
   li.dataset.mid = m.id;
+  const mine = m.sender === me.id;
+  // Only messages that just arrived get the entrance animation.
+  const fresh = !loadingHistory && Date.now() - when.getTime() < 15000;
   const text = document.createElement('div');
   text.className = 'text';
   text.textContent = m.content; // textContent keeps messages safe from code injection
 
   if (startsGroup) {
-    li.className = 'msg head';
+    li.className = 'msg head' + (mine ? ' mine' : '') + (fresh ? ' new' : '');
     const meta = document.createElement('div');
     meta.className = 'meta';
     const name = document.createElement('strong');
     name.className = 'name-color';
     name.dataset.uid = m.sender;
-    name.style.setProperty('--h', hueFor(m.sender));
     name.textContent = senderName;
+    paintName(name, m.sender);
     const time = document.createElement('span');
     time.className = 'time';
     time.textContent = timeOnly(when);
     meta.append(name, time);
     li.append(makeAvatar(m.sender), meta, text);
   } else {
-    li.className = 'msg cont';
+    li.className = 'msg cont' + (mine ? ' mine' : '') + (fresh ? ' new' : '');
     const side = document.createElement('span');
     side.className = 'side-time';
     side.textContent = timeOnly(when);

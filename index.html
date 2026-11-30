@@ -36,6 +36,9 @@
       <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></symbol>
       <symbol id="i-screen-down" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><polyline points="9 8 12 11 15 8"/><line x1="8" y1="21" x2="16" y2="21"/></symbol>
       <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+      <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4 4h-1.8a1.7 1.7 0 0 0-1.2 2.9 1.7 1.7 0 0 1-1.2 3.1H12z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15.5" cy="7.5" r="1.2"/></symbol>
+      <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
     </defs>
   </svg>
 
@@ -116,6 +119,9 @@
           <span id="chat-avatar" class="avatar"></span>
           <span id="chat-name"></span>
           <span class="spacer"></span>
+          <button id="chat-look-button" class="icon-btn" title="Customize this chat" aria-label="Customize this chat" aria-haspopup="dialog">
+            <svg class="icon" aria-hidden="true"><use href="#i-palette"/></svg>
+          </button>
           <button id="call-button" class="call-btn" aria-label="Call">
             <svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg><span>Call</span>
           </button>
@@ -190,6 +196,20 @@
   </div>
 
   <div id="toast" class="hidden" role="status"></div>
+
+  <!-- This chat's own look -->
+  <div id="chat-look" class="hidden" role="dialog" aria-labelledby="chat-look-title">
+    <div class="fv-head"><span id="chat-look-title">This chat's look</span><button id="chat-look-reset" class="link">Reset</button></div>
+    <span class="menu-label">Background</span>
+    <div id="chat-look-bgs" class="mini-grid"></div>
+    <button id="chat-look-file" class="ghost small-pill">Use a picture or video for this chat</button>
+    <span class="menu-label">Color</span>
+    <div id="chat-look-accents" class="swatches small"></div>
+    <p class="muted small">Only you see this. Your friend keeps their own look.</p>
+  </div>
+
+  <!-- Someone's profile card -->
+  <div id="profile-pop" class="hidden" role="dialog" aria-label="Profile"></div>
   <div id="incoming" class="hidden">
     <div class="incoming-card">
       <div class="ring-wrap">
@@ -221,98 +241,268 @@
   <!-- Settings -->
   <div id="settings" class="hidden" role="dialog" aria-labelledby="settings-title">
     <div class="settings-card">
-      <div class="settings-head">
+      <nav class="settings-nav" role="tablist" aria-label="Settings sections">
         <h2 id="settings-title">Settings</h2>
-        <button id="settings-close" class="icon-btn" aria-label="Close settings">
-          <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
-        </button>
+        <button role="tab" data-tab="profile">My profile</button>
+        <button role="tab" data-tab="look">Appearance</button>
+        <button role="tab" data-tab="chat">Chat</button>
+        <button role="tab" data-tab="voice">Voice</button>
+        <button role="tab" data-tab="privacy">Privacy</button>
+      </nav>
+      <div class="settings-body">
+        <div class="settings-head">
+          <h2 id="settings-tab-title"></h2>
+          <button id="settings-close" class="icon-btn" aria-label="Close settings">
+            <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+          </button>
+        </div>
+
+        <!-- My profile: what your friends see -->
+        <div class="tab-pane" data-pane="profile" role="tabpanel">
+          <div class="profile-split">
+            <div class="profile-edit">
+          <section>
+            <h3>Profile picture</h3>
+            <div class="pic-row">
+              <span id="settings-avatar" class="avatar xl"></span>
+              <div class="pic-actions">
+                <button id="pic-upload" class="primary">Upload picture</button>
+                <button id="pic-remove" class="ghost">Remove picture</button>
+                <p id="pic-status" class="muted small"></p>
+              </div>
+              <input id="pic-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden">
+            </div>
+          </section>
+
+              <section>
+                <h3>Banner</h3>
+                <p class="muted small">The wide picture at the top of your profile card. Without one, your card colors are used.</p>
+                <div class="pic-actions">
+                  <button id="banner-upload" class="primary">Upload banner</button>
+                  <button id="banner-remove" class="ghost">Remove banner</button>
+                  <p id="banner-status" class="muted small"></p>
+                </div>
+                <input id="banner-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden">
+              </section>
+
+              <section>
+                <h3><label for="bio-input">About me</label></h3>
+                <textarea id="bio-input" maxlength="190" rows="3" placeholder="A little about you"></textarea>
+                <p class="muted small count"><span id="bio-count">0</span>/190</p>
+              </section>
+
+              <section>
+                <h3>Avatar color</h3>
+                <p class="muted small">The color behind your initials when you don't have a picture.</p>
+                <div id="my-color" class="swatches"></div>
+              </section>
+
+              <section>
+                <h3>Name color</h3>
+                <p class="muted small">How your name looks in chats and on your card.</p>
+                <div id="name-presets" class="swatches"></div>
+                <div class="color-row">
+                  <label class="color-pick">Color <input id="name-c1" type="color" value="#8f7dff"></label>
+                  <label class="check-row inline"><input id="name-grad" type="checkbox"> <span>Gradient to</span></label>
+                  <label class="color-pick">second color <input id="name-c2" type="color" value="#33d1a4"></label>
+                </div>
+              </section>
+
+              <section>
+                <h3>Card colors</h3>
+                <div id="card-presets" class="swatches"></div>
+                <div class="color-row">
+                  <label class="color-pick">Top <input id="card-c1" type="color" value="#2a1f5c"></label>
+                  <label class="color-pick">Bottom <input id="card-c2" type="color" value="#0f2b3a"></label>
+                </div>
+              </section>
+
+              <section>
+                <h3>Card effect</h3>
+                <div id="card-effects" class="seg wide" role="radiogroup" aria-label="Card effect"></div>
+              </section>
+
+              <div class="save-row">
+                <span id="profile-status" class="muted small"></span>
+                <button id="profile-save" class="primary">Save profile</button>
+              </div>
+            </div>
+            <div class="profile-preview">
+              <h3>Preview</h3>
+              <div id="card-preview"></div>
+              <p class="muted small">This is what friends see when they click your name.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Appearance: only on this computer -->
+        <div class="tab-pane" data-pane="look" role="tabpanel">
+          <p class="muted small pane-note">These only change how FriendChat looks on this computer.</p>
+          <section>
+            <h3>App theme</h3>
+            <div id="theme-list" class="themes"></div>
+          </section>
+
+          <section>
+            <h3>Accent color</h3>
+            <p class="muted small">Used for buttons, highlights and your own focus rings.</p>
+            <div id="accent-list" class="swatches"></div>
+            <div class="color-row">
+              <label class="check-row inline"><input id="accent-grad" type="checkbox"> <span>Gradient to</span></label>
+              <label class="color-pick">second color <input id="accent-c2" type="color" value="#33d1a4"></label>
+            </div>
+          </section>
+
+          <section>
+            <h3>Background</h3>
+            <p class="muted small">Moving scenes drawn by the app, or your own picture, GIF or video. Hover a scene to see it move.</p>
+            <div id="bg-list" class="bg-grid"></div>
+            <p id="bg-status" class="muted small"></p>
+            <div class="color-row">
+              <span class="small">Your gradient:</span>
+              <label class="color-pick">from <input id="bg-g1" type="color" value="#1d1446"></label>
+              <label class="color-pick">to <input id="bg-g2" type="color" value="#1f9e89"></label>
+            </div>
+            <div class="voice-grid bg-controls">
+              <label for="bg-dim-range">Dim</label>
+              <div class="voice-control row">
+                <input id="bg-dim-range" type="range" min="0" max="90" step="5">
+                <span id="bg-dim-value" class="vol-value">40%</span>
+              </div>
+              <label for="bg-speed-range">Speed</label>
+              <div class="voice-control row">
+                <input id="bg-speed-range" type="range" min="25" max="200" step="25">
+                <span id="bg-speed-value" class="vol-value">100%</span>
+              </div>
+            </div>
+            <label class="check-row">
+              <input id="bg-pause" type="checkbox">
+              <span>Pause it when FriendChat isn't the window you're using <span class="muted small">(saves power; it always pauses when minimized or while you share your screen)</span></span>
+            </label>
+          </section>
+
+          <section>
+            <h3>Font</h3>
+            <input id="font-search" placeholder="Search fonts" aria-label="Search fonts" spellcheck="false">
+            <div id="font-list" class="font-list" role="listbox" aria-label="Fonts"></div>
+            <button id="font-more" class="link">Show every font on this PC</button>
+            <div class="voice-grid">
+              <label for="font-size">Text size</label>
+              <div class="voice-control row">
+                <input id="font-size" type="range" min="12" max="18" step="0.5">
+                <span id="font-size-value" class="vol-value">14.5</span>
+              </div>
+            </div>
+          </section>
+
+          <section>
+            <h3>Colors</h3>
+            <div class="color-grid">
+              <span>App text</span>
+              <input id="col-text" type="color" aria-label="App text color"><button class="link" data-reset="text">Default</button>
+              <span>Message text</span>
+              <input id="col-msg" type="color" aria-label="Message text color"><button class="link" data-reset="msg">Default</button>
+              <span>Borders and lines</span>
+              <input id="col-border" type="color" aria-label="Border color"><button class="link" data-reset="border">Default</button>
+            </div>
+          </section>
+
+          <section>
+            <h3>Rounded corners</h3>
+            <div class="voice-control row">
+              <span class="muted small">Square</span>
+              <input id="round-range" type="range" min="0" max="2" step="0.1" aria-label="Rounded corners">
+              <span class="muted small">Extra round</span>
+            </div>
+          </section>
+
+          <section>
+            <h3>Animations</h3>
+            <div class="voice-grid">
+              <label for="msg-anim">New messages</label>
+              <select id="msg-anim">
+                <option value="none">Just appear</option>
+                <option value="fade">Fade in</option>
+                <option value="slide">Slide up</option>
+                <option value="pop">Pop</option>
+                <option value="bounce">Bounce</option>
+              </select>
+            </div>
+            <label class="check-row">
+              <input id="grad-anim" type="checkbox">
+              <span>Make gradients flow <span class="muted small">(buttons, bubbles and name colors slowly shift)</span></span>
+            </label>
+            <label class="check-row">
+              <input id="calm-ui" type="checkbox">
+              <span>Turn off all animations</span>
+            </label>
+          </section>
+        </div>
+
+        <!-- Chat: how messages look -->
+        <div class="tab-pane" data-pane="chat" role="tabpanel">
+          <p class="muted small pane-note">To give one chat its own background or color, use the paint button at the top of that chat.</p>
+          <section>
+            <h3>Message style</h3>
+            <div id="bubble-list" class="bubble-grid"></div>
+            <label class="check-row">
+              <input id="mine-right" type="checkbox">
+              <span>Put my messages on the right</span>
+            </label>
+          </section>
+          <section>
+            <h3>Bubble colors</h3>
+            <div class="color-grid">
+              <span>My messages</span>
+              <input id="col-mine" type="color" aria-label="My bubble color"><button class="link" data-reset="mine">Accent</button>
+              <span>Their messages</span>
+              <input id="col-theirs" type="color" aria-label="Their bubble color"><button class="link" data-reset="theirs">Default</button>
+            </div>
+            <p class="muted small">With an accent gradient on, your bubbles use the gradient unless you pick a color here.</p>
+          </section>
+          <section>
+            <h3>Preview</h3>
+            <ul id="chat-preview" class="chat-preview"></ul>
+          </section>
+        </div>
+
+        <div class="tab-pane" data-pane="voice" role="tabpanel">
+          <section>
+            <h3>Voice</h3>
+            <div class="voice-grid">
+              <label for="mic-select">Microphone</label>
+              <div class="voice-control">
+                <select id="mic-select"></select>
+                <div class="meter" title="Talk to test your microphone"><span id="mic-meter"></span></div>
+              </div>
+
+              <label for="speaker-select">Speakers</label>
+              <div class="voice-control row">
+                <select id="speaker-select"></select>
+                <button id="speaker-test" class="ghost">Play test sound</button>
+              </div>
+
+              <label for="output-volume">Volume</label>
+              <div class="voice-control row">
+                <input id="output-volume" type="range" min="0" max="100" step="5">
+                <span id="output-volume-value" class="vol-value">100%</span>
+              </div>
+            </div>
+            <label class="check-row">
+              <input id="noise-toggle" type="checkbox">
+              <span>Noise suppression and echo cancellation <span class="muted small">(cuts background noise and stops echo when you're not on headphones)</span></span>
+            </label>
+            <p id="voice-status" class="muted small"></p>
+          </section>
+        </div>
+
+        <div class="tab-pane" data-pane="privacy" role="tabpanel">
+          <section>
+            <h3>Blocked users</h3>
+            <ul id="blocked-list" class="blocked-list"></ul>
+          </section>
+        </div>
       </div>
-
-      <section>
-        <h3>Profile picture</h3>
-        <div class="pic-row">
-          <span id="settings-avatar" class="avatar xl"></span>
-          <div class="pic-actions">
-            <button id="pic-upload" class="primary">Upload picture</button>
-            <button id="pic-remove" class="ghost">Remove picture</button>
-            <p id="pic-status" class="muted small"></p>
-          </div>
-          <input id="pic-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden">
-        </div>
-      </section>
-
-      <section>
-        <h3>Your color</h3>
-        <p class="muted small">Friends see your name and avatar in this color.</p>
-        <div id="my-color" class="swatches"></div>
-      </section>
-
-      <section>
-        <h3>Voice</h3>
-        <div class="voice-grid">
-          <label for="mic-select">Microphone</label>
-          <div class="voice-control">
-            <select id="mic-select"></select>
-            <div class="meter" title="Talk to test your microphone"><span id="mic-meter"></span></div>
-          </div>
-
-          <label for="speaker-select">Speakers</label>
-          <div class="voice-control row">
-            <select id="speaker-select"></select>
-            <button id="speaker-test" class="ghost">Play test sound</button>
-          </div>
-
-          <label for="output-volume">Volume</label>
-          <div class="voice-control row">
-            <input id="output-volume" type="range" min="0" max="100" step="5">
-            <span id="output-volume-value" class="vol-value">100%</span>
-          </div>
-        </div>
-        <label class="check-row">
-          <input id="noise-toggle" type="checkbox">
-          <span>Noise suppression and echo cancellation <span class="muted small">(cuts background noise and stops echo when you're not on headphones)</span></span>
-        </label>
-        <p id="voice-status" class="muted small"></p>
-      </section>
-
-      <section>
-        <h3>Blocked users</h3>
-        <ul id="blocked-list" class="blocked-list"></ul>
-      </section>
-
-      <section>
-        <h3>Background</h3>
-        <p class="muted small">Moving scenes drawn by the app, or your own picture, GIF or video. Hover a scene to see it move.</p>
-        <div id="bg-list" class="bg-grid"></div>
-        <p id="bg-status" class="muted small"></p>
-        <div class="voice-grid bg-controls">
-          <label for="bg-dim-range">Dim</label>
-          <div class="voice-control row">
-            <input id="bg-dim-range" type="range" min="0" max="90" step="5">
-            <span id="bg-dim-value" class="vol-value">40%</span>
-          </div>
-          <label for="bg-speed-range">Speed</label>
-          <div class="voice-control row">
-            <input id="bg-speed-range" type="range" min="25" max="200" step="25">
-            <span id="bg-speed-value" class="vol-value">100%</span>
-          </div>
-        </div>
-        <label class="check-row">
-          <input id="bg-pause" type="checkbox">
-          <span>Pause it when FriendChat isn't the window you're using <span class="muted small">(saves power; it always pauses when minimized or while you share your screen)</span></span>
-        </label>
-      </section>
-
-      <section>
-        <h3>App theme</h3>
-        <div id="theme-list" class="themes"></div>
-      </section>
-
-      <section>
-        <h3>Accent color</h3>
-        <p class="muted small">Used for buttons, highlights and your own focus rings.</p>
-        <div id="accent-list" class="swatches"></div>
-      </section>
     </div>
   </div>
 
@@ -340,6 +530,8 @@
   <script src="calls.js"></script>
   <script src="settings.js"></script>
   <script src="people.js"></script>
+  <script src="looks.js"></script>
+  <script src="cards.js"></script>
   <script src="background.js"></script>
 </body>
 </html>

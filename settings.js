@@ -33,24 +33,55 @@ function saveSetting(key, value) {
 function applyLook() {
   const root = document.documentElement;
   root.dataset.theme = savedSetting('fc-theme', 'midnight');
-  const accent = savedSetting('fc-accent', '');
+  // A chat with its own color wins over the app's accent.
+  const accent = (typeof chatAccent === 'function' && chatAccent()) || savedSetting('fc-accent', '');
   if (accent) root.style.setProperty('--accent', accent);
   else root.style.removeProperty('--accent');
   if (typeof bgThemeChanged === 'function') bgThemeChanged();
 }
 applyLook();
 
-function openSettings() {
-  paintAvatar($('settings-avatar'), me.id);
-  $('pic-remove').disabled = !avatarUrl[me.id];
-  $('pic-status').textContent = '';
-  renderMyColors();
-  renderThemes();
-  renderAccents();
-  openVoiceSettings();
-  renderBlocked();
-  renderBackgrounds();
+const TAB_TITLES = { profile: 'My profile', look: 'Appearance', chat: 'Chat', voice: 'Voice', privacy: 'Privacy' };
+let settingsTab = 'profile';
+
+// Only the open tab is filled in, so Settings stays light.
+function showSettingsTab(tab) {
+  if (settingsTab === 'voice' && tab !== 'voice') stopMicMeter();
+  if (settingsTab === 'look' && tab !== 'look') { stopBgPreview(); $('bg-list').innerHTML = ''; $('font-list').innerHTML = ''; }
+  settingsTab = tab;
+  document.querySelectorAll('.settings-nav [data-tab]').forEach((b) => {
+    b.classList.toggle('on', b.dataset.tab === tab);
+    b.setAttribute('aria-selected', String(b.dataset.tab === tab));
+  });
+  document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== tab));
+  $('settings-tab-title').textContent = TAB_TITLES[tab];
+  if (tab === 'profile') {
+    paintAvatar($('settings-avatar'), me.id);
+    $('pic-remove').disabled = !avatarUrl[me.id];
+    $('pic-status').textContent = '';
+    renderMyColors();
+    renderProfileTab();
+  } else if (tab === 'look') {
+    renderThemes();
+    renderAccents();
+    renderBackgrounds();
+    renderLookTab();
+  } else if (tab === 'chat') {
+    renderChatTab();
+  } else if (tab === 'voice') {
+    openVoiceSettings();
+  } else if (tab === 'privacy') {
+    renderBlocked();
+  }
+  document.querySelector('.settings-body').scrollTop = 0;
+}
+
+document.querySelectorAll('.settings-nav [data-tab]').forEach((b) => b.addEventListener('click', () => showSettingsTab(b.dataset.tab)));
+
+function openSettings(tab) {
+  if (typeof closeProfile === 'function') closeProfile();
   $('settings').classList.remove('hidden');
+  showSettingsTab(typeof tab === 'string' ? tab : settingsTab);
   $('settings-close').focus();
 }
 
@@ -59,6 +90,8 @@ function closeSettings() {
   stopMicMeter();
   stopBgPreview();
   $('bg-list').innerHTML = ''; // frees the preview pictures
+  $('font-list').innerHTML = '';
+  $('card-preview').innerHTML = '';
 }
 
 // ---------- Your color ----------
@@ -133,6 +166,16 @@ function renderAccents() {
     b.addEventListener('click', () => { saveSetting('fc-accent', a.value); applyLook(); renderAccents(); });
     box.appendChild(b);
   });
+  // Any color you want
+  const pick = document.createElement('input');
+  pick.type = 'color';
+  pick.className = 'swatch-input' + (current && !ACCENTS.some((a) => a.value === current) ? ' on' : '');
+  pick.title = 'Pick any color';
+  pick.setAttribute('aria-label', 'Pick any accent color');
+  pick.value = current || '#8f7dff';
+  pick.addEventListener('input', (e) => { saveSetting('fc-accent', e.target.value); applyLook(); });
+  pick.addEventListener('change', renderAccents);
+  box.appendChild(pick);
 }
 
 // ---------- Profile picture ----------
@@ -419,6 +462,9 @@ function playBgPreview(id, canvas) {
 function renderBackgrounds() {
   stopBgPreview();
   const p = bgPrefs();
+  // Settings shows the app's own background, not a chat's.
+  p.pick = savedSetting('fc-bg', 'none');
+  try { p.custom = JSON.parse(savedSetting('fc-bg-custom', 'null')); } catch { p.custom = null; }
   const box = $('bg-list');
   box.innerHTML = '';
   const card = (id, label, makeArt, onClick) => {
@@ -453,6 +499,14 @@ function renderBackgrounds() {
     b.addEventListener('mouseleave', stopBgPreview);
     b.addEventListener('blur', stopBgPreview);
   });
+
+  Object.entries(GRADIENTS).forEach(([gid, g]) => {
+    card('grad:' + gid, g.name, (art) => { art.style.background = g.css; }, () => choose('grad:' + gid));
+  });
+  const mine = /^grad:#/.test(p.pick) && savedSetting('fc-bg', '') === p.pick;
+  card(mine ? p.pick : 'grad:mine', 'Your gradient', (art) => {
+    art.style.background = `linear-gradient(160deg, ${$('bg-g1').value}, ${$('bg-g2').value})`;
+  }, () => choose(`grad:${$('bg-g1').value},${$('bg-g2').value}`));
 
   const own = card('custom', p.custom ? 'Your own' : 'Your own...', (art) => {
     if (p.custom && p.custom.kind === 'image') {
@@ -496,6 +550,8 @@ function renderBackgrounds() {
     actions.append(t, change, remove);
   }
 
+  const g = savedSetting('fc-bg', '').match(/^grad:(#[0-9a-f]{6}),(#[0-9a-f]{6})$/i);
+  if (g) { $('bg-g1').value = g[1]; $('bg-g2').value = g[2]; }
   $('bg-dim-range').value = String(p.dim);
   $('bg-dim-value').textContent = p.dim + '%';
   $('bg-speed-range').value = String(p.speed);
@@ -529,3 +585,9 @@ $('bg-pause').addEventListener('change', (e) => {
   saveSetting('fc-bg-pause', e.target.checked ? 'on' : 'off');
   bgUpdatePaused();
 });
+
+['bg-g1', 'bg-g2'].forEach((id) => $(id).addEventListener('input', () => {
+  saveSetting('fc-bg', `grad:${$('bg-g1').value},${$('bg-g2').value}`);
+  bgStart();
+}));
+['bg-g1', 'bg-g2'].forEach((id) => $(id).addEventListener('change', renderBackgrounds));

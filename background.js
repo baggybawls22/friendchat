@@ -55,9 +55,44 @@ function glowSprite(color, size) {
 
 const rand = (a, b) => a + Math.random() * (b - a);
 
+// ---------- Still gradients (cost nothing once drawn) ----------
+const GRADIENTS = {
+  dusk: { name: 'Dusk', css: 'linear-gradient(160deg, #1d1446 0%, #5b2a6e 55%, #c2577a 100%)' },
+  lagoon: { name: 'Lagoon', css: 'linear-gradient(160deg, #04263a 0%, #0b5563 50%, #1f9e89 100%)' },
+  ember: { name: 'Ember', css: 'linear-gradient(160deg, #1a0a0a 0%, #6b1d1d 55%, #e0662a 100%)' },
+  nebula: { name: 'Nebula', css: 'radial-gradient(circle at 25% 20%, #6d3bd6 0%, transparent 45%), radial-gradient(circle at 80% 75%, #1fb4c9 0%, transparent 40%), #0a0718' },
+  mint: { name: 'Mint', css: 'linear-gradient(160deg, #0d2b24 0%, #1b6b55 60%, #8be0b8 100%)' },
+  candy: { name: 'Candy', css: 'linear-gradient(135deg, #3a1340 0%, #b3407a 50%, #ffb36b 100%)' },
+  steel: { name: 'Steel', css: 'linear-gradient(180deg, #0f1218 0%, #232a36 60%, #3c4658 100%)' },
+  mono: { name: 'Night', css: 'linear-gradient(180deg, #050507 0%, #15151c 100%)' },
+};
+// 'grad:dusk' for a preset, 'grad:#112233,#445566' for your own two colors.
+function gradientCss(pick) {
+  const v = pick.slice(5);
+  if (GRADIENTS[v]) return GRADIENTS[v].css;
+  const m = v.match(/^(#[0-9a-f]{6}),(#[0-9a-f]{6})$/i);
+  return m ? `linear-gradient(160deg, ${m[1]}, ${m[2]})` : null;
+}
+
 // ---------- The scenes ----------
 // Each one has setup(w, h, colors) and draw(ctx, w, h, t, dt).
 const SCENES = {
+  flow: {
+    name: 'Flowing gradient',
+    setup(w, h, col) { this.col = col; },
+    draw(ctx, w, h, t) {
+      const a = t * 0.15;
+      const x = Math.cos(a) * w, y = Math.sin(a) * h;
+      const g = ctx.createLinearGradient(w / 2 - x, h / 2 - y, w / 2 + x, h / 2 + y);
+      const hue = this.col.hue + Math.sin(t * 0.07) * 40;
+      g.addColorStop(0, hsl(hue - 60, 70, 18));
+      g.addColorStop(0.5, hsl(hue, 75, 32));
+      g.addColorStop(1, hsl(hue + 70, 70, 22));
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    },
+  },
+
   aurora: {
     name: 'Aurora',
     setup(w, h, col) {
@@ -369,8 +404,15 @@ const SCENES = {
 function bgPrefs() {
   let custom = null;
   try { custom = JSON.parse(savedSetting('fc-bg-custom', 'null')); } catch {}
+  let pick = savedSetting('fc-bg', 'none');
+  // A chat with its own background shows that instead while it's open.
+  const cl = typeof currentChatLook === 'function' ? currentChatLook() : null;
+  if (cl && cl.bg && cl.bg !== 'app') {
+    pick = cl.bg;
+    custom = cl.bg === 'custom' ? cl.custom || null : custom;
+  }
   return {
-    pick: savedSetting('fc-bg', 'none'),              // 'none', a scene id, or 'custom'
+    pick,                                             // 'none', a scene id, 'grad:...', or 'custom'
     dim: Number(savedSetting('fc-bg-dim', '40')),     // how much the app darkens it, 0-90
     speed: Number(savedSetting('fc-bg-speed', '100')), // 25-200%
     pauseAway: savedSetting('fc-bg-pause', 'on') === 'on',
@@ -379,13 +421,28 @@ function bgPrefs() {
 }
 
 // ---------- Running it ----------
-function bgStart() {
-  bgStop();
+let bgKey = null; // what's showing, so switching chats doesn't restart the same background
+
+function bgStart(force) {
   const p = bgPrefs();
+  const key = p.pick + '|' + (p.pick === 'custom' && p.custom ? p.custom.url : '');
+  $('bg-dim').style.opacity = String(p.dim / 100);
+  if (!force && key === bgKey) { if (bgScene) bgThemeChanged(); return; }
+  bgKey = key;
+  bgStop();
   const root = document.documentElement;
   const layer = $('bg-layer');
   layer.innerHTML = '';
   $('bg-dim').style.opacity = String(p.dim / 100);
+
+  if (p.pick.startsWith('grad:') && gradientCss(p.pick)) {
+    root.dataset.bg = 'on';
+    const d = document.createElement('div');
+    d.className = 'bg-grad';
+    d.style.background = gradientCss(p.pick);
+    layer.appendChild(d);
+    return;
+  }
 
   if (p.pick === 'none' || (p.pick === 'custom' && !p.custom) || (p.pick !== 'custom' && !SCENES[p.pick])) {
     delete root.dataset.bg;
@@ -428,8 +485,10 @@ function bgStart() {
 
 // The picture or video file is gone (for example it was deleted).
 function bgBroken() {
-  saveSetting('fc-bg', 'none');
-  bgStart();
+  const cl = typeof currentChatLook === 'function' ? currentChatLook() : null;
+  if (cl && cl.bg === 'custom') setChatLook(activeFriendId, 'bg', 'app');
+  else saveSetting('fc-bg', 'none');
+  bgStart(true);
   if (typeof renderBackgrounds === 'function' && !$('settings').classList.contains('hidden')) renderBackgrounds();
 }
 

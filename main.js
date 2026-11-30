@@ -99,7 +99,14 @@ const WALL_TYPES = { png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', g
 const WALL_MAX = 500 * 1024 * 1024; // 500 MB
 const wallDir = () => path.join(app.getPath('userData'), 'wallpapers');
 
-ipcMain.handle('wallpaper:pick', async () => {
+// "slot" is 'app' for the app background, or a chat's id for that chat's own background.
+const cleanSlot = (slot) => (/^[a-z0-9]{1,40}$/.test(String(slot)) ? String(slot) : 'app');
+const slotFiles = (dir, slot) => fs.existsSync(dir)
+  ? fs.readdirSync(dir).filter((f) => f.startsWith(`custom-${slot}-`) || (slot === 'app' && /^custom-\d+\./.test(f)))
+  : [];
+
+ipcMain.handle('wallpaper:pick', async (e, rawSlot) => {
+  const slot = cleanSlot(rawSlot);
   const res = await dialog.showOpenDialog(mainWindow, {
     title: 'Pick a background',
     properties: ['openFile'],
@@ -115,17 +122,19 @@ ipcMain.handle('wallpaper:pick', async () => {
   if (size > WALL_MAX) return { error: 'That file is over 500 MB. Pick a smaller one.' };
   const dir = wallDir();
   fs.mkdirSync(dir, { recursive: true });
-  // Keep only one custom background, so old ones don't pile up.
-  for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f), { force: true });
-  const name = `custom-${Date.now()}.${ext}`;
+  // Keep only one file per background, so old ones don't pile up.
+  for (const f of slotFiles(dir, slot)) fs.rmSync(path.join(dir, f), { force: true });
+  const name = `custom-${slot}-${Date.now()}.${ext}`;
   await fs.promises.copyFile(src, path.join(dir, name));
   return { url: `fcbg://wall/${name}`, kind: WALL_TYPES[ext], name: path.basename(src) };
 });
 
-ipcMain.handle('wallpaper:clear', () => {
-  fs.rmSync(wallDir(), { recursive: true, force: true });
+ipcMain.handle('wallpaper:clear', (e, rawSlot) => {
+  const slot = cleanSlot(rawSlot);
+  for (const f of slotFiles(wallDir(), slot)) fs.rmSync(path.join(wallDir(), f), { force: true });
   return true;
 });
+
 
 app.whenReady().then(() => {
   if (isSecondCopy) return;
@@ -133,13 +142,14 @@ app.whenReady().then(() => {
   protocol.handle('fcbg', (req) => {
     const name = path.basename(decodeURIComponent(new URL(req.url).pathname));
     const file = path.join(wallDir(), name);
-    if (!/^custom-\d+\.[a-z0-9]+$/.test(name) || !fs.existsSync(file)) return new Response('Not found', { status: 404 });
+    if (!/^custom-([a-z0-9]{1,40}-)?\d+\.[a-z0-9]+$/.test(name) || !fs.existsSync(file)) return new Response('Not found', { status: 404 });
     return net.fetch(pathToFileURL(file).toString(), { headers: req.headers, bypassCustomProtocolHandlers: true });
   });
 
-  // Only allow the microphone and screen capture. Every other permission is refused.
+  // Only allow the microphone, screen capture and reading font names
+  // (for Appearance > Font). Every other permission is refused.
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
-    callback(permission === 'media' || permission === 'display-capture');
+    callback(permission === 'media' || permission === 'display-capture' || permission === 'local-fonts');
   });
 
   // When the app starts a screen share, hand it the screen or window you picked.
