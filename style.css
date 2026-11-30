@@ -11,9 +11,10 @@
   --muted: #9893b4;
   --accent: #8f7dff;    /* main buttons, focus */
   --accent-press: color-mix(in srgb, var(--accent) 84%, #000);
+  --on-accent: #fff;   /* text on accent-colored buttons */
   --accent-fill: var(--accent); /* becomes a gradient when you turn one on */
   --bubble-mine-fill: var(--accent-fill);
-  --bubble-mine-text: #fff;
+  --bubble-mine-text: var(--on-accent);
   --bubble-theirs: var(--raised);
   --bubble-theirs-text: var(--soft);
   --soft: #e2def2;      /* message text */
@@ -98,7 +99,7 @@ button:focus-visible, select:focus-visible, li.friend:focus-visible, .auth-card 
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-button.primary { background: var(--accent-fill); color: #fff; }
+button.primary { background: var(--accent-fill); color: var(--on-accent); }
 button.primary:hover { background: var(--accent-fill); filter: brightness(0.9); }
 button.wide { width: 100%; padding: 11px; }
 button.ghost { background: transparent; border: 1px solid var(--line); }
@@ -340,7 +341,7 @@ li.day::before, li.day::after { content: ""; flex: 1; height: 1px; background: v
 }
 #message-form:focus-within { box-shadow: 0 0 0 1px var(--accent); }
 #message-input, #message-input:focus { background: transparent; border: none; padding: 10px 8px; }
-.send-btn { background: var(--accent-fill); color: #fff; padding: 9px; border-radius: calc(11px * var(--rs, 1)); }
+.send-btn { background: var(--accent-fill); color: var(--on-accent); padding: 9px; border-radius: calc(11px * var(--rs, 1)); }
 .send-btn:hover { background: var(--accent-fill); filter: brightness(0.9); }
 
 /* Thin scrollbars */
@@ -498,17 +499,102 @@ button.round .icon { width: 22px; height: 22px; }
 [data-theme="ocean"] {
   --ink: #0f1a24; --panel: #13212d; --raised: #1b2d3c; --line: #25394b;
   --text: #e6f1f8; --muted: #8aa4b8; --soft: #d6e6f1; --dim: #6f8aa0; --faint: #5d7689;
-  --bar: #0a131b; --accent: #5b9dff;
+  --bar: #0a131b; --accent: #5b9dff; --on-accent: #0b1622;
 }
 [data-theme="forest"] {
   --ink: #121a16; --panel: #17211c; --raised: #1f2c25; --line: #2a3a31;
   --text: #e7f2ec; --muted: #8fa89a; --soft: #d8e8df; --dim: #74907f; --faint: #62796b;
-  --bar: #0c120f; --accent: #2fbf8a;
+  --bar: #0c120f; --accent: #2fbf8a; --on-accent: #0a1d15;
 }
 [data-theme="black"] {
   --ink: #000; --panel: #0b0b0d; --raised: #17171b; --line: #232328;
   --text: #f2f2f5; --muted: #9a9aa6; --soft: #e4e4ea; --dim: #75757f; --faint: #64646d;
   --bar: #000; --overlay: rgba(0, 0, 0, 0.8);
+}
+[data-theme="grape"] {
+  --ink: #1a1326; --panel: #211833; --raised: #2c2142; --line: #3a2d55;
+  --text: #f1eafc; --muted: #a99ac6; --soft: #e6dcf7; --dim: #887aa3; --faint: #776a93;
+  --bar: #120d1b; --accent: #b57bff; --on-accent: #14121c;
+}
+[data-theme="synthwave"] {
+  --ink: #140d24; --panel: #1b1130; --raised: #26183f; --line: #35225a;
+  --text: #fbe9ff; --muted: #bb9acc; --soft: #f3dcfb; --dim: #957aa9; --faint: #816896;
+  --bar: #0e081a; --accent: #ff4fd8; --on-accent: #14121c;
+}
+[data-theme="rose"] {
+  --ink: #1c1118; --panel: #24151f; --raised: #311d2a; --line: #412638;
+  --text: #fbe9f3; --muted: #c299b0; --soft: #f2d9e7; --dim: #9e778c; --faint: #8a687a;
+  --bar: #140c11; --accent: #ff6fb5; --on-accent: #14121c;
+}
+[data-theme="crimson"] {
+  --ink: #1b1012; --panel: #231417; --raised: #2f1b1f; --line: #3d2429;
+  --text: #f8e9eb; --muted: #bb999f; --soft: #efdadd; --dim: #96767c; --faint: #82656b;
+  --bar: #130b0d; --accent: #ff4d6a; --on-accent: #14121c;
+}
+[data-theme="sunset"] {
+  --ink: #1d1410; --panel: #251a14; --raised: #33241b; --line: #432f23;
+  --text: #fbefe6; --muted: #c3a390; --soft: #f2e1d4; --dim: #9d806e; --faint: #88705d;
+  --bar: #150e0b; --accent: #ff8a3d; --on-accent: #14121c;
+}
+[data-theme="gold"] {
+  --ink: #15120a; --panel: #1c180e; --raised: #272114; --line: #352d1c;
+  --text: #f7f0dc; --muted: #b3a682; --soft: #ede3c6; --dim: #908567; --faint: #7d7359;
+  --bar: #0f0d07; --accent: #f5c542; --on-accent: #14121c;
+}
+[data-theme="coffee"] {
+  --ink: #17130f; --panel: #1e1813; --raised: #2a221b; --line: #372d24;
+  --text: #f2e9e1; --muted: #ab9b8d; --soft: #e7dcd1; --dim: #887a6e; --faint: #76695e;
+  --bar: #100d0a; --accent: #c8955c; --on-accent: #14121c;
+}
+[data-theme="toxic"] {
+  --ink: #0d140d; --panel: #121b12; --raised: #1a271a; --line: #243424;
+  --text: #eaf7e6; --muted: #96b091; --soft: #dcefd7; --dim: #789173; --faint: #687e64;
+  --bar: #090f09; --accent: #8cff3a; --on-accent: #14121c;
+}
+[data-theme="deepsea"] {
+  --ink: #07141a; --panel: #0b1b23; --raised: #12262f; --line: #1a333e;
+  --text: #e2f5f8; --muted: #88abb5; --soft: #d1ecf1; --dim: #6d8e98; --faint: #5f7b85;
+  --bar: #050e12; --accent: #22d3ee; --on-accent: #14121c;
+}
+[data-theme="slate"] {
+  --ink: #14171c; --panel: #1a1e24; --raised: #242a32; --line: #2f3641;
+  --text: #e8edf3; --muted: #96a3b3; --soft: #d9e1ea; --dim: #798592; --faint: #697480;
+  --bar: #0e1115; --accent: #7aa2f7; --on-accent: #14121c;
+}
+[data-theme="arctic"] {
+  --ink: #2b303b; --panel: #313744; --raised: #3b4252; --line: #4a5367;
+  --text: #eceff4; --muted: #aab3c3; --soft: #e5e9f0; --dim: #8f98aa; --faint: #818a9c;
+  --bar: #262a33; --accent: #88c0d0; --on-accent: #14121c;
+}
+[data-theme="sakura"] {
+  --ink: #fbf1f4; --panel: #fffafc; --raised: #f5e3ea; --line: #ecd3dd;
+  --text: #2b1a22; --muted: #7f5c6c; --soft: #3a2530; --dim: #9d7f8f; --faint: #ad8f9e;
+  --bar: #fffafc; --accent: #d6336c; --on-accent: #ffffff;
+}
+[data-theme="sky"] {
+  --ink: #eef5fb; --panel: #fbfdff; --raised: #e1ecf6; --line: #cfdeeb;
+  --text: #14202b; --muted: #566c80; --soft: #1e2d3a; --dim: #768ba0; --faint: #8a9eb0;
+  --bar: #fbfdff; --accent: #1f6fd1; --on-accent: #ffffff;
+}
+[data-theme="mint"] {
+  --ink: #eef8f3; --panel: #fbfffd; --raised: #dff0e7; --line: #cbe4d7;
+  --text: #13241b; --muted: #527262; --soft: #1c3227; --dim: #739382; --faint: #87a596;
+  --bar: #fbfffd; --accent: #0f8a5f; --on-accent: #ffffff;
+}
+[data-theme="sand"] {
+  --ink: #f7f2e9; --panel: #fffdf8; --raised: #efe6d7; --line: #e2d6c2;
+  --text: #2a2218; --muted: #756550; --soft: #352b1f; --dim: #93836d; --faint: #a49480;
+  --bar: #fffdf8; --accent: #b4621c; --on-accent: #ffffff;
+}
+[data-theme="lavender"] {
+  --ink: #f4f1fc; --panel: #fdfcff; --raised: #e9e3f8; --line: #dad1f1;
+  --text: #1f1830; --muted: #685d89; --soft: #2a2140; --dim: #867ca5; --faint: #978eb5;
+  --bar: #fdfcff; --accent: #7c4ddb; --on-accent: #ffffff;
+}
+/* Shared by every light theme */
+[data-tone="light"] {
+  --row-hover: rgba(0, 0, 0, 0.03); --overlay: rgba(40, 36, 70, 0.35);
+  --name-s: 60%; --name-l: 40%;
 }
 [data-theme="light"] {
   --ink: #f6f5fb; --panel: #ffffff; --raised: #ecebf5; --line: #dedcec;
@@ -516,8 +602,8 @@ button.round .icon { width: 22px; height: 22px; }
   --bar: #ffffff; --row-hover: rgba(0, 0, 0, 0.03); --overlay: rgba(40, 36, 70, 0.35);
   --accent: #6d5df0; --name-s: 60%; --name-l: 40%;
 }
-[data-theme="light"] #call-bar { box-shadow: 0 10px 30px rgba(40, 36, 70, 0.18); }
-[data-theme="light"] #auth-screen { background: var(--ink); }
+[data-tone="light"] #call-bar { box-shadow: 0 10px 30px rgba(40, 36, 70, 0.18); }
+[data-tone="light"] #auth-screen { background: var(--ink); }
 
 /* ---------- Reactions ---------- */
 .msg { position: relative; }
@@ -608,7 +694,8 @@ button.round .icon { width: 22px; height: 22px; }
 .swatch.accent.theme-accent { background: var(--accent); }
 [data-theme] .swatch.accent.theme-accent { background: var(--accent); }
 
-.themes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.theme-group { grid-column: 1 / -1; margin: 6px 0 -2px; font-size: 12px; font-weight: 650; color: var(--muted); }
 .theme-card {
   flex-direction: column;
   align-items: stretch;
@@ -775,7 +862,7 @@ input[type="range"] { flex: 1; padding: 0; background: none; accent-color: var(-
 .menu-label { font-weight: 600; font-size: 13.5px; }
 .seg { display: flex; background: var(--raised); border-radius: calc(9px * var(--rs, 1)); padding: 3px; gap: 3px; }
 .seg button { flex: 1; padding: 5px 0; background: none; color: var(--muted); font-size: 12.5px; border-radius: calc(7px * var(--rs, 1)); }
-.seg button.on { background: var(--accent-fill); color: #fff; }
+.seg button.on { background: var(--accent-fill); color: var(--on-accent); }
 
 /* ---------- Confirm and report dialogs ---------- */
 .overlay {
@@ -837,7 +924,7 @@ input[type="range"] { flex: 1; padding: 0; background: none; accent-color: var(-
 .blocked-list li.empty { color: var(--muted); font-size: 13px; }
 .blocked-list button { padding: 6px 12px; font-size: 13px; }
 
-[data-theme="light"] #user-menu, [data-theme="light"] #toast { box-shadow: 0 10px 30px rgba(40, 36, 70, 0.18); }
+[data-tone="light"] #user-menu, [data-tone="light"] #toast { box-shadow: 0 10px 30px rgba(40, 36, 70, 0.18); }
 @media (prefers-reduced-motion: reduce) {
   #stage-controls .live { animation: none; }
   .tile, .avatar.tile-av { transition: none; }
@@ -1229,3 +1316,126 @@ textarea#bio-input:focus { border-color: var(--accent); }
 .mine-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mine-actions { display: flex; gap: 6px; align-items: center; }
 .mine-actions button { padding: 7px 12px; font-size: 13px; }
+
+/* ---------- Picture rings ---------- */
+@property --ra { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+@keyframes ringSpin { to { --ra: 360deg; } }
+@keyframes ringGlow { 50% { opacity: 0.55; } }
+@keyframes ringRipple { 0% { box-shadow: 0 0 0 2px var(--r1); } 100% { box-shadow: 0 0 0 9px transparent; } }
+@keyframes ringFlicker { 0%, 100% { opacity: 1; } 40% { opacity: 0.8; } 70% { opacity: 0.95; } }
+@keyframes neonFlicker { 0%, 18%, 22%, 25%, 53%, 57%, 100% { opacity: 1; } 20%, 24%, 55% { opacity: 0.35; } }
+@keyframes holoHue { to { filter: hue-rotate(360deg); } }
+
+/* The ring is a band just outside the picture (the middle is cut out with a mask),
+   plus an optional glow drawn as a shadow on the picture itself. */
+.avatar[data-ring] { position: relative; overflow: visible; box-shadow: var(--ring-glow, none); }
+.avatar[data-ring]::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  padding: 3px;
+  border-radius: inherit;
+  pointer-events: none;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.avatar.xl[data-ring]::before, .avatar.pcard-avatar[data-ring]::before, .avatar.tile-av[data-ring]::before { inset: -4px; padding: 4px; }
+.avatar.pcard-avatar[data-ring] { box-shadow: 0 0 0 6px var(--c1), var(--ring-glow, 0 0 0 0 transparent); }
+.pcard:not(.themed) .avatar.pcard-avatar[data-ring] { box-shadow: 0 0 0 6px var(--panel), var(--ring-glow, 0 0 0 0 transparent); }
+.avatar[data-ring="glow"] { --ring-glow: 0 0 12px 1px var(--r1); }
+.avatar[data-ring="glow"]::before { background: var(--r1); animation: ringGlow 2.4s ease-in-out infinite; }
+.avatar[data-ring="shimmer"]::before { background: conic-gradient(from var(--ra), var(--r1) 0 68%, #fff 78%, var(--r2) 88%, var(--r1)); animation: ringSpin 2.6s linear infinite; }
+.avatar[data-ring="sparkle"]::before { background: repeating-conic-gradient(from var(--ra), var(--r1) 0 18deg, #fff 20deg, var(--r2) 23deg 40deg); animation: ringSpin 6s steps(30) infinite; }
+.avatar[data-ring="pulse"] { animation: ringRipple 1.8s ease-out infinite; }
+.avatar[data-ring="pulse"]::before { background: var(--r1); }
+.avatar[data-ring="aurora"]::before { background: conic-gradient(from var(--ra), var(--r1), var(--r2), #5ef2c2, var(--r1)); animation: ringSpin 4s linear infinite; }
+.avatar[data-ring="rainbow"]::before { background: conic-gradient(from var(--ra), #ff4d4d, #ffb33d, #f7e34a, #5ef27a, #3ec7ff, #7a5cff, #ff5fd2, #ff4d4d); animation: ringSpin 3s linear infinite; }
+.avatar[data-ring="fire"] { --ring-glow: 0 0 12px 1px #ff6d00; }
+.avatar[data-ring="fire"]::before {
+  background: conic-gradient(from var(--ra), #ff3d00, #ffb300, #ff6d00, #ffd54f, #ff3d00);
+  animation: ringSpin 1.8s linear infinite, ringFlicker 0.5s ease-in-out infinite alternate;
+}
+.avatar[data-ring="snow"] { --ring-glow: 0 0 10px rgba(190, 230, 255, 0.85); }
+.avatar[data-ring="snow"]::before { background: conic-gradient(from var(--ra), #ffffff, #9fd8ff, #e8f6ff, #b9e5ff, #ffffff); animation: ringSpin 7s linear infinite; }
+.avatar[data-ring="neon"] { --ring-glow: 0 0 7px var(--r1), 0 0 16px var(--r1); }
+.avatar[data-ring="neon"]::before { background: var(--r1); animation: neonFlicker 3.2s linear infinite; }
+.avatar[data-ring="holo"]::before { background: conic-gradient(#ffb3e6, #b3f0ff, #d9b3ff, #b3ffd1, #fff3b3, #ffb3e6); animation: holoHue 4s linear infinite; }
+
+/* In long lists the rings sit still until you point at them, so dozens of them
+   don't keep your PC busy. On cards, call tiles and your own bar they always move. */
+.msg .avatar[data-ring], .msg .avatar[data-ring]::before,
+li.friend .avatar[data-ring], li.friend .avatar[data-ring]::before,
+li.request .avatar[data-ring], li.request .avatar[data-ring]::before,
+.blocked-list .avatar[data-ring], .blocked-list .avatar[data-ring]::before,
+#user-menu .avatar[data-ring], #user-menu .avatar[data-ring]::before { animation-play-state: paused; }
+.msg:hover .avatar[data-ring], .msg:hover .avatar[data-ring]::before,
+li.friend:hover .avatar[data-ring], li.friend:hover .avatar[data-ring]::before,
+li.friend.active .avatar[data-ring], li.friend.active .avatar[data-ring]::before { animation-play-state: running; }
+
+/* ---------- More card effects ---------- */
+@keyframes auroraMove { 0% { background-position: 0% 50%; } 100% { background-position: 100% 50%; } }
+@keyframes fireFlicker { 0% { opacity: 0.75; transform: scaleY(0.92); } 100% { opacity: 1; transform: scaleY(1.06); } }
+@keyframes snowFall { to { background-position: 0 160px, 40px 220px; } }
+.pcard.fx-aurora::after, .pcard.fx-holo::after, .pcard.fx-fire::after, .pcard.fx-snow::before, .pcard.fx-rainbow::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+}
+.pcard.fx-aurora::after {
+  inset: 0;
+  background: linear-gradient(120deg, transparent 15%, rgba(94, 242, 194, 0.22) 32%, rgba(122, 92, 255, 0.24) 50%, rgba(255, 95, 210, 0.2) 66%, transparent 82%);
+  background-size: 260% 260%;
+  mix-blend-mode: screen;
+  animation: auroraMove 7s ease-in-out infinite alternate;
+}
+.pcard.fx-holo::after {
+  inset: 0;
+  background: linear-gradient(115deg, transparent 20%, rgba(255, 120, 220, 0.2) 34%, rgba(120, 240, 255, 0.2) 48%, rgba(255, 245, 140, 0.18) 62%, transparent 78%);
+  background-size: 300% 300%;
+  mix-blend-mode: overlay;
+  animation: auroraMove 3.5s ease-in-out infinite alternate;
+}
+.pcard.fx-fire::after {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 48%;
+  background: radial-gradient(ellipse at 50% 125%, rgba(255, 140, 0, 0.6), rgba(255, 60, 0, 0.28) 42%, transparent 72%);
+  transform-origin: bottom;
+  animation: fireFlicker 0.9s ease-in-out infinite alternate;
+}
+.pcard.fx-snow::before {
+  inset: 0;
+  background-image:
+    radial-gradient(2px 2px at 12px 20px, #fff, transparent), radial-gradient(1.5px 1.5px at 70px 60px, #fff, transparent),
+    radial-gradient(2px 2px at 130px 30px, #fff, transparent), radial-gradient(1.5px 1.5px at 200px 90px, #fff, transparent),
+    radial-gradient(2px 2px at 250px 140px, #fff, transparent), radial-gradient(1.5px 1.5px at 40px 120px, #fff, transparent);
+  background-size: 300px 160px, 300px 220px;
+  animation: snowFall 6s linear infinite;
+  opacity: 0.85;
+}
+.pcard.fx-rainbow::before {
+  inset: 0;
+  padding: 2px;
+  border-radius: inherit;
+  background: conic-gradient(from var(--ra), #ff4d4d, #ffb33d, #f7e34a, #5ef27a, #3ec7ff, #7a5cff, #ff5fd2, #ff4d4d);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: ringSpin 4s linear infinite;
+}
+@keyframes neonCard {
+  0%, 18%, 22%, 25%, 53%, 57%, 100% { border-color: var(--r1); box-shadow: 0 14px 38px rgba(0, 0, 0, 0.45), 0 0 18px var(--r1), inset 0 0 12px color-mix(in srgb, var(--r1) 40%, transparent); }
+  20%, 24%, 55% { border-color: color-mix(in srgb, var(--r1) 35%, transparent); box-shadow: 0 14px 38px rgba(0, 0, 0, 0.45), 0 0 4px color-mix(in srgb, var(--r1) 40%, transparent), inset 0 0 0 transparent; }
+}
+/* Only the glowing edge flickers, never the text. */
+.pcard.fx-neon { border: 2px solid var(--r1); animation: neonCard 4s linear infinite; }
+.pcard .pcard-body, .pcard .pcard-avatar { position: relative; z-index: 2; }
+.pcard .avatar.pcard-avatar { position: absolute; }
+
+#ring-effects, #card-effects { margin-top: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  .avatar[data-ring], .avatar[data-ring]::before { animation: none !important; }
+}

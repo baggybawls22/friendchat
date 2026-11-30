@@ -27,11 +27,16 @@ function openWalls(tab) {
   $('walls').classList.remove('hidden');
   showWallTab(tab || wallState.tab);
   if (!wallState.videos.length && wallState.tab === 'browse') searchWalls('');
+  else if (!$('walls-grid').children.length) { renderWallChips(); wallState.videos.forEach((v) => $('walls-grid').appendChild(wallCard(v))); }
   $('walls-search').focus();
 }
 function closeWalls() {
   stopWallHover();
   $('walls').classList.add('hidden');
+  // Drop the thumbnails while it's closed; the list is kept and redrawn when you come back.
+  $('walls-grid').innerHTML = '';
+  $('walls-mine-list').innerHTML = '';
+  trimMemory();
 }
 function showWallTab(tab) {
   wallState.tab = tab;
@@ -151,7 +156,7 @@ function stopWallHover() {
 function previewWall(v) {
   stopWallHover();
   wallPreviewing = v;
-  $('walls').classList.add('hidden');
+  closeWalls();
   bgPreviewVideo(v.hd.link);
   renderWallBar();
   $('wall-bar').classList.remove('hidden');
@@ -165,7 +170,7 @@ function endWallPreview(backToBrowser) {
   wallPreviewing = null;
   $('wall-bar').classList.add('hidden');
   bgEndPreview();
-  if (backToBrowser) { $('walls').classList.remove('hidden'); }
+  if (backToBrowser) openWalls();
 }
 
 function renderWallBar() {

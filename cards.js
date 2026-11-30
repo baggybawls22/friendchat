@@ -27,6 +27,7 @@ const CARD_PRESETS = [
 
 const CARD_EFFECTS = [
   ['', 'None'], ['glow', 'Glow'], ['shimmer', 'Shimmer'], ['sparkle', 'Sparkle'], ['pulse', 'Pulse'],
+  ['aurora', 'Aurora'], ['rainbow', 'Rainbow'], ['fire', 'Fire'], ['snow', 'Snow'], ['neon', 'Neon'], ['holo', 'Holo'],
 ];
 
 // ---------- Names ----------
@@ -68,6 +69,10 @@ function buildCard(id, over) {
 
   const av = makeAvatar(id, 'xl');
   av.classList.add('pcard-avatar');
+  if (over) paintRing(av, id, over.ring, 'nameStyle' in over ? over.nameStyle : undefined);
+  // Neon and similar effects use the same colors as the picture ring.
+  paintRing(card, id, 'x', 'nameStyle' in (over || {}) ? over.nameStyle : undefined);
+  delete card.dataset.ring;
 
   const body = document.createElement('div');
   body.className = 'pcard-body';
@@ -149,7 +154,7 @@ let draft = null; // what you're editing before you press Save
 
 function renderProfileTab() {
   const c = cardOf[me.id] || {};
-  draft = { bio: c.bio || '', nameStyle: c.nameStyle || null, cardColors: c.cardColors || null, effect: c.effect || '' };
+  draft = { bio: c.bio || '', nameStyle: c.nameStyle || null, cardColors: c.cardColors || null, effect: c.effect || '', ring: c.ring || '' };
   $('bio-input').value = draft.bio;
   $('bio-count').textContent = String(draft.bio.length);
   $('banner-remove').disabled = !c.banner;
@@ -206,21 +211,25 @@ function renderProfileChoices() {
     cp.appendChild(b);
   });
 
-  const fx = $('card-effects');
-  fx.innerHTML = '';
-  CARD_EFFECTS.forEach(([val, label]) => {
-    const b = document.createElement('button');
-    b.setAttribute('role', 'radio');
-    b.setAttribute('aria-checked', String(draft.effect === val));
-    b.className = draft.effect === val ? 'on' : '';
-    b.textContent = label;
-    b.addEventListener('click', () => { draft.effect = val; renderProfileChoices(); });
-    fx.appendChild(b);
-  });
+  const chips = (boxId, key) => {
+    const box = $(boxId);
+    box.innerHTML = '';
+    CARD_EFFECTS.forEach(([val, label]) => {
+      const b = document.createElement('button');
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(draft[key] === val));
+      b.className = 'chip' + (draft[key] === val ? ' on' : '');
+      b.textContent = label;
+      b.addEventListener('click', () => { draft[key] = val; renderProfileChoices(); });
+      box.appendChild(b);
+    });
+  };
+  chips('card-effects', 'effect');
+  chips('ring-effects', 'ring');
 
   const prev = $('card-preview');
   prev.innerHTML = '';
-  prev.appendChild(buildCard(me.id, { bio: draft.bio, nameStyle: draft.nameStyle, cardColors: draft.cardColors, effect: draft.effect }));
+  prev.appendChild(buildCard(me.id, { bio: draft.bio, nameStyle: draft.nameStyle, cardColors: draft.cardColors, effect: draft.effect, ring: draft.ring }));
 }
 
 function nameFromPickers() {
@@ -248,6 +257,7 @@ $('profile-save').addEventListener('click', async () => {
     name_style: draft.nameStyle ? draft.nameStyle.toLowerCase() : null,
     card_colors: draft.cardColors ? draft.cardColors.toLowerCase() : null,
     card_effect: draft.effect || null,
+    ring_effect: draft.ring || null,
   };
   const { data, error } = await db.from('profiles').update(row).eq('id', me.id).select(PROFILE_COLS).single();
   $('profile-save').disabled = false;

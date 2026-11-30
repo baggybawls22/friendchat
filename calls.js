@@ -36,6 +36,23 @@ let deafened = false;         // you hear nothing and your mic is off
 let mutedBeforeDeafen = false;
 const nameOf = (id) => profiles[id] || 'Your friend';
 
+// The calling library is big, so it only loads the first time a call starts or rings.
+// Until then it uses no memory at all.
+let livekitLoading = null;
+function loadLiveKit() {
+  if (window.LivekitClient) return Promise.resolve();
+  if (!livekitLoading) {
+    livekitLoading = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'node_modules/livekit-client/dist/livekit-client.umd.js';
+      s.onload = resolve;
+      s.onerror = () => { livekitLoading = null; s.remove(); reject(new Error('Could not load calling')); };
+      document.head.appendChild(s);
+    });
+  }
+  return livekitLoading;
+}
+
 // ---------- Start / stop listening for calls ----------
 function startCalls() {
   if (callChannel) db.removeChannel(callChannel);
@@ -75,6 +92,7 @@ function stopCalls() {
 async function startCall(friendId) {
   if (currentCall) return;
   currentCall = { id: null, otherId: friendId, role: 'caller', status: 'ringing' };
+  loadLiveKit().catch(() => {}); // get it ready while it rings
   updateCallButton();
   showCallBar(`Calling ${nameOf(friendId)}...`, [['Cancel', () => endCall('ended', null), 'danger']]);
 
@@ -110,6 +128,7 @@ function onCallInsert(c) {
   }
 
   currentCall = { id: c.id, otherId: c.caller, role: 'callee', status: 'ringing' };
+  loadLiveKit().catch(() => {}); // get it ready while it rings
   updateCallButton();
   showIncoming(c.caller);
   startRinging(true);
@@ -171,6 +190,12 @@ async function joinRoom() {
     return;
   }
 
+  try { await loadLiveKit(); } catch (e) {
+    console.error(e);
+    if (currentCall === call) endCall('ended', 'Could not connect the call.');
+    return;
+  }
+  if (currentCall !== call) return;
   const RoomEvent = LivekitClient.RoomEvent;
   const v = voicePrefs();
   const r = new LivekitClient.Room({
@@ -339,6 +364,7 @@ function resetCall(msg) {
   if (room) { const r = room; room = null; r.disconnect(); }
   document.querySelectorAll('.call-audio').forEach((el) => el.remove());
   updateCallButton();
+  trimMemory();
   if (msg) {
     showCallBar(msg, []);
     setTimeout(() => { if (!currentCall) hideCallBar(); }, 3500);

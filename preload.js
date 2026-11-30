@@ -1,5 +1,5 @@
 // Gives the app window a small, safe bridge to the screen picker in main.js.
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
 contextBridge.exposeInMainWorld('screenPicker', {
   // Returns the screens and windows you can share, with thumbnails.
@@ -19,4 +19,9 @@ contextBridge.exposeInMainWorld('wallpaper', {
   library: () => ipcRenderer.invoke('wallpaper:library'),
   remove: (name) => ipcRenderer.invoke('wallpaper:delete', name),
   onProgress: (fn) => ipcRenderer.on('wallpaper:progress', (e, p) => fn(p)),
+});
+
+contextBridge.exposeInMainWorld('appMemory', {
+  // Lets go of cached pictures and fonts that are no longer on screen.
+  trim: () => webFrame.clearCache(),
 });

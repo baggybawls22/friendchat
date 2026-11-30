@@ -2,13 +2,20 @@
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
 
+// Asks the page to let go of cached pictures and fonts that aren't on screen anymore.
+// Used after closing big screens (Settings, wallpapers) and when the app is minimized.
+function trimMemory() {
+  if (window.appMemory) setTimeout(() => window.appMemory.trim(), 300);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) trimMemory(); });
+
 let me = null;               // the signed-in user
 let myUsername = '';
 let profiles = {};           // user id -> username
 let avatarUrl = {};          // user id -> profile picture address (if they set one)
 let colorOf = {};            // user id -> the color they picked (0-359), if any
 let cardOf = {};             // user id -> { bio, banner, nameStyle, cardColors, effect } for profile cards
-const PROFILE_COLS = 'id, username, avatar_url, color, bio, banner_url, name_style, card_colors, card_effect';
+const PROFILE_COLS = 'id, username, avatar_url, color, bio, banner_url, name_style, card_colors, card_effect, ring_effect';
 let reactions = new Map();   // message id -> Map(emoji -> Set of user ids)
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
 let friendships = [];        // rows from the friendships table
@@ -51,6 +58,7 @@ function paintAvatar(el, id) {
   el.dataset.uid = id;
   el.dataset.i = initialsOf(nameFor(id));
   el.style.setProperty('--h', hueFor(id));
+  paintRing(el, id);
   const url = avatarUrl[id];
   if (url) {
     el.style.backgroundImage = `url("${url}")`;
@@ -59,6 +67,20 @@ function paintAvatar(el, id) {
     el.style.backgroundImage = '';
     el.classList.remove('has-img');
   }
+}
+
+// The animated ring around someone's picture (Settings > My profile > Picture ring).
+// It uses their name colors, or their avatar color if they haven't picked any.
+function paintRing(el, id, ringOverride, nameOverride) {
+  const c = cardOf[id] || {};
+  const ring = ringOverride !== undefined ? ringOverride : c.ring;
+  if (!ring) { delete el.dataset.ring; return; }
+  const style = nameOverride !== undefined ? nameOverride : c.nameStyle;
+  const [a, b] = (style || '').split(',');
+  const h = hueFor(id);
+  el.dataset.ring = ring;
+  el.style.setProperty('--r1', a || `hsl(${h} 85% 66%)`);
+  el.style.setProperty('--r2', b || a || `hsl(${(h + 55) % 360} 85% 62%)`);
 }
 
 function makeAvatar(id, size) {
@@ -74,7 +96,7 @@ function rememberProfile(p) {
   colorOf[p.id] = p.color === undefined ? null : p.color;
   cardOf[p.id] = {
     bio: p.bio || '', banner: p.banner_url || null, nameStyle: p.name_style || null,
-    cardColors: p.card_colors || null, effect: p.card_effect || '',
+    cardColors: p.card_colors || null, effect: p.card_effect || '', ring: p.ring_effect || '',
   };
 }
 

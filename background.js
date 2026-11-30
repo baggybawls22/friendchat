@@ -407,68 +407,66 @@ const LOOP_FADE = 1.2; // seconds
 
 class LoopVideo {
   constructor(layer, url, rate, onError) {
-    this.rate = rate;
-    this.paused = true;
-    this.a = this.make(url, onError);
-    this.b = null; // made only when needed, so short or still-loading clips use one decoder
-    this.cur = this.a;
-    this.swapping = false;
     this.layer = layer;
     this.url = url;
+    this.rate = rate;
     this.onError = onError;
-    layer.appendChild(this.a);
-    this.onTime = () => this.check();
-    this.a.addEventListener('timeupdate', this.onTime);
+    this.paused = true;
+    this.next = null; // the second copy only exists during the fade, so one video uses one decoder
+    this.cur = this.make();
+    layer.appendChild(this.cur);
   }
-  make(url, onError) {
+  make() {
     const v = document.createElement('video');
-    v.src = url;
+    v.src = this.url;
     v.muted = true;
     v.playsInline = true;
     v.preload = 'auto';
     v.playbackRate = this.rate;
     v.className = 'loop-video';
-    v.addEventListener('error', () => onError && onError());
-    v.addEventListener('ended', () => { if (v === this.cur && !this.swapping) { v.currentTime = 0; if (!this.paused) v.play().catch(() => {}); } });
+    v.addEventListener('error', () => this.onError && this.onError());
+    v.addEventListener('timeupdate', () => { if (v === this.cur) this.check(); });
+    // Clips too short to fade just restart.
+    v.addEventListener('ended', () => { if (v === this.cur && !this.next) { v.currentTime = 0; if (!this.paused) v.play().catch(() => {}); } });
     return v;
   }
   check() {
     const v = this.cur;
-    if (this.swapping || this.paused || !v.duration || v.duration < LOOP_FADE * 3) return;
+    if (this.next || this.paused || !v.duration || v.duration < LOOP_FADE * 3) return;
     if (v.currentTime < v.duration - LOOP_FADE * this.rate - 0.15) return;
-    if (!this.b) {
-      this.b = this.make(this.url, this.onError);
-      this.b.style.opacity = '0';
-      this.b.addEventListener('timeupdate', this.onTime);
-      this.layer.appendChild(this.b);
-    }
-    const next = v === this.a ? this.b : this.a;
-    this.swapping = true;
-    next.currentTime = 0;
-    next.playbackRate = this.rate;
-    next.play().catch(() => {});
-    next.style.zIndex = '1';
-    v.style.zIndex = '0';
-    next.style.transition = `opacity ${LOOP_FADE}s linear`;
-    next.style.opacity = '1';
-    setTimeout(() => {
-      v.pause();
-      v.style.transition = 'none';
-      v.style.opacity = '0';
-      this.cur = next;
-      this.swapping = false;
-      if (!this.paused) next.play().catch(() => {}); // in case it was paused during the fade
-    }, LOOP_FADE * 1000);
+    const n = this.make();
+    this.next = n;
+    n.style.opacity = '0';
+    n.style.zIndex = '1';
+    this.layer.appendChild(n);
+    n.addEventListener('playing', () => {
+      n.style.transition = `opacity ${LOOP_FADE}s linear`;
+      n.style.opacity = '1';
+      this.fadeTimer = setTimeout(() => this.finish(), LOOP_FADE * 1000);
+    }, { once: true });
+    n.play().catch(() => {});
   }
+  finish() {
+    const old = this.cur;
+    this.cur = this.next;
+    this.next = null;
+    this.cur.style.zIndex = '';
+    this.cur.style.transition = 'none';
+    LoopVideo.kill(old); // frees the old copy's memory right away
+    if (this.paused) this.cur.pause();
+  }
+  static kill(v) { v.pause(); v.removeAttribute('src'); v.load(); v.remove(); }
   play() {
     this.paused = false;
     this.cur.play().catch(() => {});
-    if (this.swapping && this.b) (this.cur === this.a ? this.b : this.a).play().catch(() => {});
+    if (this.next) this.next.play().catch(() => {});
   }
-  pause() { this.paused = true; this.a.pause(); if (this.b) this.b.pause(); }
-  set playbackRate(r) { this.rate = r; this.a.playbackRate = r; if (this.b) this.b.playbackRate = r; }
+  pause() { this.paused = true; this.cur.pause(); if (this.next) this.next.pause(); }
+  set playbackRate(r) { this.rate = r; this.cur.playbackRate = r; if (this.next) this.next.playbackRate = r; }
   destroy() {
-    [this.a, this.b].forEach((v) => { if (!v) return; v.pause(); v.removeAttribute('src'); v.load(); v.remove(); });
+    clearTimeout(this.fadeTimer);
+    LoopVideo.kill(this.cur);
+    if (this.next) LoopVideo.kill(this.next);
   }
 }
 
@@ -600,7 +598,27 @@ function bgShouldPause() {
   return false;
 }
 
+// While FriendChat is minimized for a while, the background is unloaded
+// completely (not just paused) so it uses no memory, and comes back when you return.
+let bgSleepTimer = null;
+let bgAsleep = false;
+
 function bgUpdatePaused() {
+  clearTimeout(bgSleepTimer);
+  if (document.hidden) {
+    bgSleepTimer = setTimeout(() => {
+      if (!document.hidden || (!bgScene && !bgVideo)) return;
+      bgStop();
+      $('bg-layer').innerHTML = '';
+      bgKey = null;
+      bgAsleep = true;
+      trimMemory();
+    }, 15000);
+  } else if (bgAsleep) {
+    bgAsleep = false;
+    bgStart(true);
+    return;
+  }
   bgPaused = bgShouldPause();
   if (bgVideo) {
     if (bgPaused) bgVideo.pause();

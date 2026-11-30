@@ -3,11 +3,27 @@
 // to your profile so friends see them.
 
 const THEMES = [
-  { id: 'midnight', name: 'Midnight', swatch: ['#15131f', '#24223a', '#8f7dff'] },
-  { id: 'ocean', name: 'Ocean', swatch: ['#0f1a24', '#1b2d3c', '#5b9dff'] },
-  { id: 'forest', name: 'Forest', swatch: ['#121a16', '#1f2c25', '#33d1a4'] },
-  { id: 'black', name: 'Black', swatch: ['#000000', '#17171b', '#f2f2f5'] },
-  { id: 'light', name: 'Light', swatch: ['#f6f5fb', '#ffffff', '#6d5df0'] },
+  { id: 'midnight', name: 'Midnight', tone: 'dark', swatch: ['#15131f', '#24223a', '#8f7dff'] },
+  { id: 'ocean', name: 'Ocean', tone: 'dark', swatch: ['#0f1a24', '#1b2d3c', '#5b9dff'] },
+  { id: 'forest', name: 'Forest', tone: 'dark', swatch: ['#121a16', '#1f2c25', '#33d1a4'] },
+  { id: 'black', name: 'Black', tone: 'dark', swatch: ['#000000', '#17171b', '#f2f2f5'] },
+  { id: 'grape', name: 'Grape', tone: 'dark', swatch: ['#1a1326', '#2c2142', '#b57bff'] },
+  { id: 'synthwave', name: 'Synthwave', tone: 'dark', swatch: ['#140d24', '#26183f', '#ff4fd8'] },
+  { id: 'rose', name: 'Rose', tone: 'dark', swatch: ['#1c1118', '#311d2a', '#ff6fb5'] },
+  { id: 'crimson', name: 'Crimson', tone: 'dark', swatch: ['#1b1012', '#2f1b1f', '#ff4d6a'] },
+  { id: 'sunset', name: 'Sunset', tone: 'dark', swatch: ['#1d1410', '#33241b', '#ff8a3d'] },
+  { id: 'gold', name: 'Gold', tone: 'dark', swatch: ['#15120a', '#272114', '#f5c542'] },
+  { id: 'coffee', name: 'Coffee', tone: 'dark', swatch: ['#17130f', '#2a221b', '#c8955c'] },
+  { id: 'toxic', name: 'Toxic', tone: 'dark', swatch: ['#0d140d', '#1a271a', '#8cff3a'] },
+  { id: 'deepsea', name: 'Deep sea', tone: 'dark', swatch: ['#07141a', '#12262f', '#22d3ee'] },
+  { id: 'slate', name: 'Slate', tone: 'dark', swatch: ['#14171c', '#242a32', '#7aa2f7'] },
+  { id: 'arctic', name: 'Arctic', tone: 'dark', swatch: ['#2b303b', '#3b4252', '#88c0d0'] },
+  { id: 'light', name: 'Light', tone: 'light', swatch: ['#f6f5fb', '#ffffff', '#6d5df0'] },
+  { id: 'sakura', name: 'Sakura', tone: 'light', swatch: ['#fbf1f4', '#f5e3ea', '#d6336c'] },
+  { id: 'sky', name: 'Sky', tone: 'light', swatch: ['#eef5fb', '#e1ecf6', '#1f6fd1'] },
+  { id: 'mint', name: 'Mint', tone: 'light', swatch: ['#eef8f3', '#dff0e7', '#0f8a5f'] },
+  { id: 'sand', name: 'Sand', tone: 'light', swatch: ['#f7f2e9', '#efe6d7', '#b4621c'] },
+  { id: 'lavender', name: 'Lavender', tone: 'light', swatch: ['#f4f1fc', '#e9e3f8', '#7c4ddb'] },
 ];
 
 const ACCENTS = [
@@ -32,11 +48,19 @@ function saveSetting(key, value) {
 
 function applyLook() {
   const root = document.documentElement;
-  root.dataset.theme = savedSetting('fc-theme', 'midnight');
+  const theme = THEMES.find((t) => t.id === savedSetting('fc-theme', 'midnight')) || THEMES[0];
+  root.dataset.theme = theme.id;
+  root.dataset.tone = theme.tone;
   // A chat with its own color wins over the app's accent.
   const accent = (typeof chatAccent === 'function' && chatAccent()) || savedSetting('fc-accent', '');
-  if (accent) root.style.setProperty('--accent', accent);
-  else root.style.removeProperty('--accent');
+  if (accent) {
+    root.style.setProperty('--accent', accent);
+    // Dark text on bright colors, white on dark ones, so buttons stay readable.
+    if (typeof readableOn === 'function' && /^#[0-9a-f]{6}$/i.test(accent)) root.style.setProperty('--on-accent', readableOn(accent));
+  } else {
+    root.style.removeProperty('--accent');
+    root.style.removeProperty('--on-accent');
+  }
   if (typeof bgThemeChanged === 'function') bgThemeChanged();
 }
 applyLook();
@@ -46,7 +70,7 @@ let settingsTab = 'profile';
 
 // Only the open tab is filled in, so Settings stays light.
 function showSettingsTab(tab) {
-  if (settingsTab === 'voice' && tab !== 'voice') stopMicMeter();
+  if (settingsTab === 'voice' && tab !== 'voice') { stopMicMeter(); watchDevices(false); }
   if (settingsTab === 'look' && tab !== 'look') { stopBgPreview(); $('bg-list').innerHTML = ''; $('font-list').innerHTML = ''; }
   settingsTab = tab;
   document.querySelectorAll('.settings-nav [data-tab]').forEach((b) => {
@@ -70,6 +94,7 @@ function showSettingsTab(tab) {
     renderChatTab();
   } else if (tab === 'voice') {
     openVoiceSettings();
+    watchDevices(true);
   } else if (tab === 'privacy') {
     renderBlocked();
   }
@@ -88,10 +113,12 @@ function openSettings(tab) {
 function closeSettings() {
   $('settings').classList.add('hidden');
   stopMicMeter();
+  watchDevices(false);
   stopBgPreview();
   $('bg-list').innerHTML = ''; // frees the preview pictures
   $('font-list').innerHTML = '';
   $('card-preview').innerHTML = '';
+  trimMemory();
 }
 
 // ---------- Your color ----------
@@ -132,7 +159,13 @@ function renderThemes() {
   const box = $('theme-list');
   box.innerHTML = '';
   const current = savedSetting('fc-theme', 'midnight');
-  THEMES.forEach((t) => {
+  THEMES.forEach((t, i) => {
+    if (i === 0 || THEMES[i - 1].tone !== t.tone) {
+      const h = document.createElement('span');
+      h.className = 'theme-group';
+      h.textContent = t.tone === 'light' ? 'Light' : 'Dark';
+      box.appendChild(h);
+    }
     const b = document.createElement('button');
     b.className = 'theme-card' + (t.id === current ? ' on' : '');
     b.setAttribute('aria-pressed', String(t.id === current));
@@ -425,11 +458,11 @@ $('noise-toggle').addEventListener('change', async (e) => {
 
 $('speaker-test').addEventListener('click', playTestSound);
 
-// Refresh the lists when a headset is plugged in or unplugged.
-if (navigator.mediaDevices) {
-  navigator.mediaDevices.addEventListener('devicechange', () => {
-    if (!$('settings').classList.contains('hidden')) fillDeviceLists();
-  });
+// Refresh the lists when a headset is plugged in or unplugged. Only listened for
+// while the Voice tab is open: listening starts Windows' audio helper, which
+// costs about 20 MB, so it isn't started until it's needed.
+function watchDevices(on) {
+  if (navigator.mediaDevices) navigator.mediaDevices.ondevicechange = on ? () => fillDeviceLists() : null;
 }
 
 // ---------- Background ----------
