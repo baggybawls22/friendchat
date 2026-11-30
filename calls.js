@@ -208,6 +208,7 @@ async function joinRoom() {
     if (pub.source === LivekitClient.Track.Source.ScreenShare) {
       sharing = false;
       stopShareStats();
+      if (typeof bgUpdatePaused === 'function') bgUpdatePaused();
       renderStage();
       if (renderCallBar) renderCallBar();
     }
@@ -332,6 +333,7 @@ function resetCall(msg) {
   $('stage-controls').innerHTML = '';
   sharing = false;
   stopShareStats();
+  if (typeof bgUpdatePaused === 'function') bgUpdatePaused();
   closeSharePicker();
   hideRemoteScreen();
   if (room) { const r = room; room = null; r.disconnect(); }
@@ -435,6 +437,7 @@ async function startShare() {
     );
     sharing = true;
     shareQ = q;
+    if (typeof bgUpdatePaused === 'function') bgUpdatePaused(); // frees the graphics card for the stream
     startShareStats();
     applyViewerLimit();
   } catch (e) {
@@ -453,6 +456,7 @@ async function stopShare() {
   stopShareStats();
   renderStage();
   if (renderCallBar) renderCallBar();
+  if (typeof bgUpdatePaused === 'function') bgUpdatePaused();
 }
 
 // Reads what the encoder is really sending, e.g. "3840 x 2160, 30 fps, graphics card".

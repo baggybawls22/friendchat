@@ -7,3 +7,10 @@ contextBridge.exposeInMainWorld('screenPicker', {
   // Remembers which one you picked for the next share.
   choose: (id) => ipcRenderer.invoke('screen:choose', id),
 });
+
+contextBridge.exposeInMainWorld('wallpaper', {
+  // Opens a file picker and copies your picture, GIF or video into the app's folder.
+  pick: () => ipcRenderer.invoke('wallpaper:pick'),
+  // Deletes your custom background file.
+  clear: () => ipcRenderer.invoke('wallpaper:clear'),
+});

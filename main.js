@@ -1,6 +1,14 @@
 // This file starts the app and opens the window.
-const { app, BrowserWindow, session, desktopCapturer, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, session, desktopCapturer, ipcMain, screen, protocol, net, dialog } = require('electron');
 const path = require('path');
+const fs = require('fs');
+const { pathToFileURL } = require('url');
+
+// Your own background picture or video is copied here and shown through fcbg://.
+// "stream" lets videos loop and seek smoothly.
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'fcbg', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
+]);
 
 // Let the ringtone and call audio play without a click first.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -86,8 +94,49 @@ ipcMain.handle('screen:choose', (e, id) => {
   return !!chosenSource;
 });
 
+// ---------- Your own background ----------
+const WALL_TYPES = { png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', mp4: 'video', webm: 'video' };
+const WALL_MAX = 500 * 1024 * 1024; // 500 MB
+const wallDir = () => path.join(app.getPath('userData'), 'wallpapers');
+
+ipcMain.handle('wallpaper:pick', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Pick a background',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Pictures, GIFs and videos', extensions: Object.keys(WALL_TYPES) },
+    ],
+  });
+  if (res.canceled || !res.filePaths[0]) return { canceled: true };
+  const src = res.filePaths[0];
+  const ext = path.extname(src).slice(1).toLowerCase();
+  if (!WALL_TYPES[ext]) return { error: 'That file type is not supported. Use a PNG, JPG, WebP, GIF, MP4 or WebM.' };
+  const size = fs.statSync(src).size;
+  if (size > WALL_MAX) return { error: 'That file is over 500 MB. Pick a smaller one.' };
+  const dir = wallDir();
+  fs.mkdirSync(dir, { recursive: true });
+  // Keep only one custom background, so old ones don't pile up.
+  for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f), { force: true });
+  const name = `custom-${Date.now()}.${ext}`;
+  await fs.promises.copyFile(src, path.join(dir, name));
+  return { url: `fcbg://wall/${name}`, kind: WALL_TYPES[ext], name: path.basename(src) };
+});
+
+ipcMain.handle('wallpaper:clear', () => {
+  fs.rmSync(wallDir(), { recursive: true, force: true });
+  return true;
+});
+
 app.whenReady().then(() => {
   if (isSecondCopy) return;
+  // Serves your background file. Only files in the wallpapers folder, nothing else.
+  protocol.handle('fcbg', (req) => {
+    const name = path.basename(decodeURIComponent(new URL(req.url).pathname));
+    const file = path.join(wallDir(), name);
+    if (!/^custom-\d+\.[a-z0-9]+$/.test(name) || !fs.existsSync(file)) return new Response('Not found', { status: 404 });
+    return net.fetch(pathToFileURL(file).toString(), { headers: req.headers, bypassCustomProtocolHandlers: true });
+  });
+
   // Only allow the microphone and screen capture. Every other permission is refused.
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
     callback(permission === 'media' || permission === 'display-capture');

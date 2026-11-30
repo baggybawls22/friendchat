@@ -36,6 +36,7 @@ function applyLook() {
   const accent = savedSetting('fc-accent', '');
   if (accent) root.style.setProperty('--accent', accent);
   else root.style.removeProperty('--accent');
+  if (typeof bgThemeChanged === 'function') bgThemeChanged();
 }
 applyLook();
 
@@ -48,6 +49,7 @@ function openSettings() {
   renderAccents();
   openVoiceSettings();
   renderBlocked();
+  renderBackgrounds();
   $('settings').classList.remove('hidden');
   $('settings-close').focus();
 }
@@ -55,6 +57,8 @@ function openSettings() {
 function closeSettings() {
   $('settings').classList.add('hidden');
   stopMicMeter();
+  stopBgPreview();
+  $('bg-list').innerHTML = ''; // frees the preview pictures
 }
 
 // ---------- Your color ----------
@@ -384,3 +388,144 @@ if (navigator.mediaDevices) {
     if (!$('settings').classList.contains('hidden')) fillDeviceLists();
   });
 }
+
+// ---------- Background ----------
+let bgHover = { frame: 0, prev: null, canvas: null };
+
+function stopBgPreview() {
+  cancelAnimationFrame(bgHover.frame);
+  bgHover = { frame: 0, prev: null, canvas: null };
+}
+
+// Plays a scene's little preview while you hover its card.
+function playBgPreview(id, canvas) {
+  stopBgPreview();
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const prev = bgPreview(id, canvas);
+  if (!prev) return;
+  bgHover = { frame: 0, prev, canvas };
+  let last = 0;
+  const tick = (now) => {
+    bgHover.frame = requestAnimationFrame(tick);
+    if (last && now - last < 33) return;
+    const dt = last ? Math.min(0.1, (now - last) / 1000) : 1 / 30;
+    last = now;
+    prev.t += dt;
+    prev.scene.draw(prev.ctx, canvas.width, canvas.height, prev.t, dt);
+  };
+  bgHover.frame = requestAnimationFrame(tick);
+}
+
+function renderBackgrounds() {
+  stopBgPreview();
+  const p = bgPrefs();
+  const box = $('bg-list');
+  box.innerHTML = '';
+  const card = (id, label, makeArt, onClick) => {
+    const b = document.createElement('button');
+    b.className = 'bg-card' + (p.pick === id ? ' on' : '');
+    b.setAttribute('aria-pressed', String(p.pick === id));
+    const art = document.createElement('span');
+    art.className = 'bg-art';
+    makeArt(art);
+    const name = document.createElement('span');
+    name.textContent = label;
+    b.append(art, name);
+    b.addEventListener('click', onClick);
+    box.appendChild(b);
+    return b;
+  };
+  const choose = (id) => { saveSetting('fc-bg', id); bgStart(); renderBackgrounds(); };
+
+  card('none', 'None', (art) => art.classList.add('bg-none'), () => choose('none'));
+
+  Object.entries(SCENES).forEach(([id, sc]) => {
+    let cv;
+    const b = card(id, sc.name, (art) => {
+      cv = document.createElement('canvas');
+      cv.width = 160;
+      cv.height = 90;
+      art.appendChild(cv);
+      bgPreview(id, cv);
+    }, () => choose(id));
+    b.addEventListener('mouseenter', () => playBgPreview(id, cv));
+    b.addEventListener('focus', () => playBgPreview(id, cv));
+    b.addEventListener('mouseleave', stopBgPreview);
+    b.addEventListener('blur', stopBgPreview);
+  });
+
+  const own = card('custom', p.custom ? 'Your own' : 'Your own...', (art) => {
+    if (p.custom && p.custom.kind === 'image') {
+      const img = document.createElement('img');
+      img.src = p.custom.url;
+      img.alt = '';
+      art.appendChild(img);
+    } else if (p.custom && p.custom.kind === 'video') {
+      const v = document.createElement('video');
+      v.src = p.custom.url;
+      v.muted = true;
+      v.preload = 'metadata';
+      art.appendChild(v);
+    } else {
+      art.classList.add('bg-add');
+      art.appendChild(iconEl('i-upload'));
+    }
+  }, () => (p.custom ? choose('custom') : pickOwnBackground()));
+  own.title = 'Use a picture, GIF or video from your computer';
+
+  // Change or remove your own file
+  const actions = $('bg-status');
+  actions.innerHTML = '';
+  if (p.custom) {
+    const t = document.createElement('span');
+    t.textContent = `Your own: ${p.custom.name || 'file'} `;
+    const change = document.createElement('button');
+    change.className = 'link';
+    change.textContent = 'Change file';
+    change.addEventListener('click', pickOwnBackground);
+    const remove = document.createElement('button');
+    remove.className = 'link';
+    remove.textContent = 'Remove';
+    remove.addEventListener('click', async () => {
+      if (window.wallpaper) await window.wallpaper.clear();
+      saveSetting('fc-bg-custom', 'null');
+      if (bgPrefs().pick === 'custom') saveSetting('fc-bg', 'none');
+      bgStart();
+      renderBackgrounds();
+    });
+    actions.append(t, change, remove);
+  }
+
+  $('bg-dim-range').value = String(p.dim);
+  $('bg-dim-value').textContent = p.dim + '%';
+  $('bg-speed-range').value = String(p.speed);
+  $('bg-speed-value').textContent = p.speed + '%';
+  $('bg-pause').checked = p.pauseAway;
+}
+
+async function pickOwnBackground() {
+  if (!window.wallpaper) { $('bg-status').textContent = 'Your own background needs the desktop app.'; return; }
+  $('bg-status').textContent = 'Copying your file...';
+  const res = await window.wallpaper.pick();
+  if (res.canceled) { renderBackgrounds(); return; }
+  if (res.error) { renderBackgrounds(); $('bg-status').textContent = res.error; return; }
+  saveSetting('fc-bg-custom', JSON.stringify({ url: res.url, kind: res.kind, name: res.name }));
+  saveSetting('fc-bg', 'custom');
+  bgStart();
+  renderBackgrounds();
+}
+
+$('bg-dim-range').addEventListener('input', (e) => {
+  saveSetting('fc-bg-dim', e.target.value);
+  $('bg-dim-value').textContent = e.target.value + '%';
+  $('bg-dim').style.opacity = String(Number(e.target.value) / 100);
+});
+$('bg-speed-range').addEventListener('input', (e) => {
+  saveSetting('fc-bg-speed', e.target.value);
+  $('bg-speed-value').textContent = e.target.value + '%';
+  if (bgVideo) bgVideo.playbackRate = Number(e.target.value) / 100;
+});
+$('bg-pause').addEventListener('change', (e) => {
+  saveSetting('fc-bg-pause', e.target.checked ? 'on' : 'off');
+  bgUpdatePaused();
+});
