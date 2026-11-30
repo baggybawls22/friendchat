@@ -47,6 +47,7 @@ function openSettings() {
   renderThemes();
   renderAccents();
   openVoiceSettings();
+  renderBlocked();
   $('settings').classList.remove('hidden');
   $('settings-close').focus();
 }

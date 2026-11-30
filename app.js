@@ -159,6 +159,7 @@ async function start(user) {
 
 function stop() {
   stopCalls();
+  hideUserMenu();
   me = null;
   activeFriendId = null;
   profiles = {};
@@ -224,7 +225,12 @@ function renderFriends() {
       li.appendChild(badge);
     }
     li.addEventListener('click', () => openChat(id));
-    li.addEventListener('keydown', (e) => { if (e.key === 'Enter') openChat(id); });
+    li.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') openChat(id);
+      // Shift+F10 or the menu key opens the same menu as right-clicking.
+      if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); openUserMenu(id, li); }
+    });
+    li.addEventListener('contextmenu', (e) => { e.preventDefault(); openUserMenu(id, { x: e.clientX, y: e.clientY }); });
     friendsUl.appendChild(li);
   });
 

@@ -30,6 +30,10 @@ let pickedSourceId = null;
 let remoteAudio = null;       // your friend's voice in the current call
 let shareStats = '';          // what you're actually sending, shown in the call bar
 let shareStatsTimer = null;
+let shareQ = null;            // the quality you picked when you started sharing
+let micMuted = false;         // your mic is off
+let deafened = false;         // you hear nothing and your mic is off
+let mutedBeforeDeafen = false;
 const nameOf = (id) => profiles[id] || 'Your friend';
 
 // ---------- Start / stop listening for calls ----------
@@ -204,8 +208,18 @@ async function joinRoom() {
     if (pub.source === LivekitClient.Track.Source.ScreenShare) {
       sharing = false;
       stopShareStats();
+      renderStage();
       if (renderCallBar) renderCallBar();
     }
+  });
+  // Keep the call tiles up to date: who's talking, muted, deafened or sharing.
+  r.on(RoomEvent.ActiveSpeakersChanged, (speakers) => showSpeaking(speakers));
+  [RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.TrackPublished, RoomEvent.TrackUnpublished,
+    RoomEvent.LocalTrackPublished, RoomEvent.ParticipantConnected].forEach((ev) => r.on(ev, renderStage));
+  r.on(RoomEvent.ParticipantAttributesChanged, (changed, p) => {
+    renderStage();
+    // Your friend asked for a lower quality stream to save data.
+    if (p && p !== r.localParticipant && 'view' in changed) applyViewerLimit();
   });
   r.on(RoomEvent.ParticipantDisconnected, () => {
     if (currentCall === call) endCall('ended', null);
@@ -217,7 +231,10 @@ async function joinRoom() {
   try {
     await r.connect(data.url, data.token);
     if (currentCall !== call) { r.disconnect(); return; }
+    micMuted = false;
+    deafened = false;
     await r.localParticipant.setMicrophoneEnabled(true);
+    sendMyState();
   } catch (e) {
     console.error(e);
     endCall('ended', micProblem(e));
@@ -235,28 +252,59 @@ function micProblem(e) {
 
 function showInCall(call) {
   const started = Date.now();
-  let muted = false;
   const render = () => {
     if (currentCall !== call) return;
     const s = Math.floor((Date.now() - started) / 1000);
     const time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    const buttons = [[muted ? 'Unmute' : 'Mute', toggleMute, muted ? 'warn' : '']];
-    buttons.push(['Volume', toggleFriendVolume, '']);
+    const buttons = [[micMuted ? 'Unmute' : 'Mute', () => setMuted(!micMuted), micMuted ? 'warn' : '']];
+    buttons.push([deafened ? 'Undeafen' : 'Deafen', toggleDeafen, deafened ? 'warn' : '']);
     buttons.push(sharing ? ['Stop sharing', stopShare, 'warn'] : ['Share screen', openSharePicker, '']);
     if (remoteScreen && screenHidden) buttons.push(['Show screen', showScreenAgain, '']);
     buttons.push(['Hang up', () => endCall('ended', null), 'danger']);
-    const what = sharing ? ` (sharing your screen${shareStats ? ': ' + shareStats : ''})` : '';
-    showCallBar(`${nameOf(call.otherId)}  ${time}${what}`, buttons, true);
+    const what = sharing ? `Sharing your screen${shareStats ? ': ' + shareStats : ''}` : 'Voice connected';
+    showCallBar(`${what}  ${time}`, buttons, true);
   };
   renderCallBar = render;
-  const toggleMute = async () => {
-    if (!room) return;
-    muted = !muted;
-    await room.localParticipant.setMicrophoneEnabled(!muted);
-    render();
-  };
+  $('call-stage').classList.remove('hidden');
+  renderStage();
   render();
   callClock = setInterval(render, 1000);
+}
+
+// ---------- Mute and deafen ----------
+async function setMuted(m) {
+  if (!room) return;
+  // Unmuting while deafened turns sound back on too, like Discord.
+  if (!m && deafened) { deafened = false; applyCallVolume(); }
+  micMuted = m;
+  sendMyState();
+  renderStage();
+  if (renderCallBar) renderCallBar();
+  try { await room.localParticipant.setMicrophoneEnabled(!m); } catch (e) { console.error(e); }
+}
+
+async function toggleDeafen() {
+  if (!room) return;
+  if (!deafened) {
+    mutedBeforeDeafen = micMuted;
+    deafened = true;
+    micMuted = true;
+  } else {
+    deafened = false;
+    micMuted = mutedBeforeDeafen;
+  }
+  applyCallVolume();
+  sendMyState();
+  renderStage();
+  if (renderCallBar) renderCallBar();
+  try { await room.localParticipant.setMicrophoneEnabled(!micMuted); } catch (e) { console.error(e); }
+}
+
+// Lets your friend's tile show that you're deafened, and what stream quality you want from them.
+function sendMyState() {
+  if (!room || !currentCall) return;
+  const attrs = { deafened: deafened ? 'true' : 'false', view: viewQuality(currentCall.otherId) };
+  room.localParticipant.setAttributes(attrs).catch((e) => console.warn('Could not send call status', e));
 }
 
 // ---------- Ending ----------
@@ -275,7 +323,13 @@ function resetCall(msg) {
   currentCall = null;
   renderCallBar = null;
   remoteAudio = null;
-  hideFriendVolume();
+  micMuted = false;
+  deafened = false;
+  shareQ = null;
+  hideUserMenu();
+  $('call-stage').classList.add('hidden');
+  $('tiles').innerHTML = '';
+  $('stage-controls').innerHTML = '';
   sharing = false;
   stopShareStats();
   closeSharePicker();
@@ -380,11 +434,14 @@ async function startShare() {
       },
     );
     sharing = true;
+    shareQ = q;
     startShareStats();
+    applyViewerLimit();
   } catch (e) {
     console.error(e);
     sharing = false;
   }
+  renderStage();
   if (renderCallBar) renderCallBar();
 }
 
@@ -394,6 +451,7 @@ async function stopShare() {
   }
   sharing = false;
   stopShareStats();
+  renderStage();
   if (renderCallBar) renderCallBar();
 }
 
@@ -522,7 +580,8 @@ function stopRinging() {
 // ---------- Screen pieces ----------
 const BAR_ICONS = {
   'Mute': 'i-mic', 'Unmute': 'i-mic-off', 'Share screen': 'i-monitor', 'Stop sharing': 'i-monitor',
-  'Show screen': 'i-expand', 'Hang up': 'i-phone-off', 'Cancel': 'i-x', 'Volume': 'i-volume',
+  'Show screen': 'i-expand', 'Hang up': 'i-phone-off', 'Cancel': 'i-x',
+  'Deafen': 'i-headphones', 'Undeafen': 'i-headphones-off',
 };
 
 function iconEl(id) {
@@ -536,7 +595,11 @@ function iconEl(id) {
 }
 
 function showCallBar(text, buttons, live) {
-  const bar = $('call-bar');
+  // During a call the buttons sit under the call tiles. Otherwise they float.
+  const docked = live && !$('call-stage').classList.contains('hidden');
+  const bar = docked ? $('stage-controls') : $('call-bar');
+  if (docked) hideCallBar();
+  else $('stage-controls').innerHTML = '';
   bar.innerHTML = '';
   if (live) {
     const dot = document.createElement('span');
@@ -558,7 +621,7 @@ function showCallBar(text, buttons, live) {
     b.addEventListener('click', fn);
     bar.appendChild(b);
   });
-  bar.classList.remove('hidden');
+  if (!docked) bar.classList.remove('hidden');
 }
 
 function hideCallBar() {
@@ -584,50 +647,139 @@ $('incoming-accept').addEventListener('click', acceptCall);
 $('incoming-decline').addEventListener('click', declineCall);
 $('call-button').addEventListener('click', () => { if (activeFriendId) startCall(activeFriendId); });
 
-// ---------- Per-friend volume ----------
-// Each friend's volume (0-200%) is saved on this computer and used every time you call them.
+// ---------- Per-friend volume, mute and stream quality ----------
+// All saved on this computer and used every time you call that friend.
 function friendVolume(id) {
   return Number(savedSetting('fc-vol-' + id, '100'));
+}
+
+// "Mute for me": you stop hearing them, they don't know.
+function mutedForMe(id) {
+  return savedSetting('fc-mute-' + id, '') === 'on';
+}
+
+// How much of your friend's screen share you want: 'full', '720' or '480'.
+const VIEW_LEVELS = [
+  ['full', 'Full quality'],
+  ['720', '720p (less data)'],
+  ['480', '480p (least data)'],
+];
+function viewQuality(id) {
+  return savedSetting('fc-view-' + id, 'full');
 }
 
 // How loud your friend plays: their own slider times the overall volume in Settings.
 function applyCallVolume() {
   if (!remoteAudio || !currentCall) return;
-  const level = (friendVolume(currentCall.otherId) / 100) * (voicePrefs().volume / 100);
+  const id = currentCall.otherId;
+  const level = deafened || mutedForMe(id) ? 0 : (friendVolume(id) / 100) * (voicePrefs().volume / 100);
   remoteAudio.setVolume(level);
 }
 
-function toggleFriendVolume() {
-  if (!$('friend-volume').classList.contains('hidden')) { hideFriendVolume(); return; }
-  if (!currentCall) return;
-  const id = currentCall.otherId;
-  const vol = friendVolume(id);
-  $('friend-volume-label').textContent = `${nameOf(id)}'s volume`;
-  $('friend-volume-range').value = String(vol);
-  $('friend-volume-value').textContent = vol + '%';
-  $('friend-volume').classList.remove('hidden');
-  $('friend-volume-range').focus();
+// When you're sharing and your friend asked for less, send them a smaller picture.
+// Only your friend sees it, since a call is just the two of you.
+async function applyViewerLimit() {
+  if (!room || !sharing || !shareQ) return;
+  const friend = [...room.remoteParticipants.values()][0];
+  const want = Number(friend && friend.attributes && friend.attributes.view) || 0;
+  const pub = [...room.localParticipant.trackPublications.values()]
+    .find((p) => p.source === LivekitClient.Track.Source.ScreenShare);
+  const sender = pub && pub.track && pub.track.sender;
+  if (!sender) return;
+  const height = (pub.track.mediaStreamTrack.getSettings().height) || shareQ.h;
+  const scale = want && height > want ? height / want : 1;
+  const params = sender.getParameters();
+  if (!params.encodings || !params.encodings.length) return;
+  params.encodings[0].scaleResolutionDownBy = scale;
+  params.encodings[0].maxBitrate = Math.max(800000, Math.round(shareQ.bitrate / (scale * scale)));
+  try { await sender.setParameters(params); } catch (e) { console.error(e); }
 }
 
-function hideFriendVolume() {
-  $('friend-volume').classList.add('hidden');
+// ---------- Call tiles ----------
+function remoteFriend() {
+  return room ? [...room.remoteParticipants.values()][0] || null : null;
 }
 
-function setFriendVolume(vol) {
-  if (!currentCall) return;
-  saveSetting('fc-vol-' + currentCall.otherId, String(vol));
-  $('friend-volume-range').value = String(vol);
-  $('friend-volume-value').textContent = vol + '%';
-  $('friend-volume-value').classList.toggle('boosted', vol > 100);
-  applyCallVolume();
+function renderStage() {
+  if (!currentCall || !room) return;
+  const tiles = $('tiles');
+  const friendId = currentCall.otherId;
+  const friend = remoteFriend();
+  const people = [
+    {
+      id: me.id, mine: true,
+      muted: micMuted, deaf: deafened, live: sharing,
+    },
+    {
+      id: friendId, mine: false,
+      here: !!friend,
+      muted: friend ? !friend.isMicrophoneEnabled : false,
+      deaf: !!(friend && friend.attributes && friend.attributes.deafened === 'true'),
+      live: !!(friend && friend.isScreenShareEnabled),
+      mutedByMe: mutedForMe(friendId),
+      vol: friendVolume(friendId),
+    },
+  ];
+  const speaking = new Set([...tiles.querySelectorAll('.tile.speaking')].map((t) => t.dataset.uid));
+  tiles.innerHTML = '';
+  people.forEach((p) => {
+    const t = document.createElement('button');
+    t.className = 'tile';
+    t.dataset.uid = p.id;
+    t.style.setProperty('--h', hueFor(p.id));
+    if (speaking.has(p.id)) t.classList.add('speaking');
+    if (!p.mine && !p.here) t.classList.add('waiting');
+    t.setAttribute('aria-haspopup', 'menu');
+    t.setAttribute('aria-label', p.mine ? 'You: mute and deafen' : `${nameFor(p.id)}: volume and options`);
+
+    const av = makeAvatar(p.id, 'tile-av');
+    const name = document.createElement('span');
+    name.className = 'tile-name';
+    name.textContent = p.mine ? `${nameFor(p.id)} (you)` : nameFor(p.id);
+
+    const icons = document.createElement('span');
+    icons.className = 'tile-icons';
+    const add = (icon, title, cls) => {
+      const s = document.createElement('span');
+      s.className = 'tile-icon' + (cls ? ' ' + cls : '');
+      s.title = title;
+      s.appendChild(iconEl(icon));
+      icons.appendChild(s);
+    };
+    if (p.deaf) add('i-headphones-off', p.mine ? 'You are deafened' : 'Deafened', 'red');
+    else if (p.muted) add('i-mic-off', p.mine ? 'Your mic is off' : 'Mic off', 'red');
+    if (p.mutedByMe) add('i-volume-x', 'Muted for you');
+    else if (!p.mine && p.vol !== 100) {
+      const v = document.createElement('span');
+      v.className = 'tile-vol';
+      v.textContent = p.vol + '%';
+      v.title = 'Their volume for you';
+      icons.appendChild(v);
+    }
+
+    t.append(av, name, icons);
+    if (p.live) {
+      const live = document.createElement('span');
+      live.className = 'tile-live';
+      live.textContent = 'LIVE';
+      t.appendChild(live);
+    }
+    if (!p.mine && !p.here) {
+      const w = document.createElement('span');
+      w.className = 'tile-wait muted small';
+      w.textContent = 'Connecting...';
+      t.appendChild(w);
+    }
+    t.addEventListener('click', () => openUserMenu(p.id, t));
+    t.addEventListener('contextmenu', (e) => { e.preventDefault(); openUserMenu(p.id, t); });
+    tiles.appendChild(t);
+  });
 }
 
-$('friend-volume-range').addEventListener('input', (e) => setFriendVolume(Number(e.target.value)));
-$('friend-volume-reset').addEventListener('click', () => setFriendVolume(100));
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideFriendVolume(); });
-document.addEventListener('mousedown', (e) => {
-  const pop = $('friend-volume');
-  if (pop.classList.contains('hidden')) return;
-  if (pop.contains(e.target) || e.target.closest('#call-bar')) return;
-  hideFriendVolume();
-});
+// Green ring around whoever is talking.
+function showSpeaking(speakers) {
+  const ids = new Set((speakers || []).map((s) => s.identity));
+  // While you're muted your own ring stays off, even if the mic picks something up.
+  if (micMuted && me) ids.delete(me.id);
+  document.querySelectorAll('#tiles .tile').forEach((t) => t.classList.toggle('speaking', ids.has(t.dataset.uid)));
+}

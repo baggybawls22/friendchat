@@ -253,7 +253,8 @@ li.request button { padding: 5px 10px; font-size: 12px; }
 #me-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- Chat ---------- */
-#chat { flex: 1; display: flex; position: relative; min-width: 0; }
+#chat { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#chat-body { flex: 1; display: flex; position: relative; min-height: 0; }
 
 #chat-empty {
   margin: auto;
@@ -627,24 +628,197 @@ input[type="range"] { flex: 1; padding: 0; background: none; accent-color: var(-
 .check-row input { width: 16px; height: 16px; margin-top: 2px; accent-color: var(--accent); flex: none; }
 #voice-status { margin: 6px 0 0; min-height: 1em; }
 
-/* ---------- Per-friend volume popup (under the call bar) ---------- */
-#friend-volume {
+.vol-value.boosted { color: var(--warn); }
+.fv-head { display: flex; justify-content: space-between; align-items: baseline; font-weight: 600; font-size: 13.5px; }
+.fv-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+/* ---------- Call tiles ---------- */
+#call-stage {
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  padding: 14px 16px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+#tiles { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.tile {
+  --h: 250;
+  position: relative;
+  width: 220px;
+  height: 132px;
+  border-radius: 14px;
+  background: color-mix(in srgb, hsl(var(--h) 45% 45%) 22%, var(--raised));
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+  color: var(--text);
+  font-weight: 600;
+  transition: border-color 0.12s;
+}
+.tile:hover { border-color: color-mix(in srgb, var(--text) 25%, var(--line)); }
+.tile.waiting .avatar { opacity: 0.45; }
+.avatar.tile-av { width: 58px; height: 58px; border-radius: 50%; font-size: 20px; transition: box-shadow 0.12s; }
+/* Green ring while they talk */
+.tile.speaking .avatar { box-shadow: 0 0 0 3px var(--tile-bg, var(--raised)), 0 0 0 6px var(--go); }
+.tile.speaking { border-color: var(--go); }
+.tile-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+.tile-icons {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.tile-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--bar);
+  color: var(--muted);
+}
+.tile-icon.red { color: var(--stop); }
+.tile-icon .icon { width: 14px; height: 14px; }
+.tile-vol { font-size: 11px; padding: 3px 7px; border-radius: 999px; background: var(--bar); color: var(--muted); font-variant-numeric: tabular-nums; }
+.tile-live {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--stop);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.tile-wait { position: absolute; left: 10px; bottom: 10px; font-weight: 500; }
+#stage-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; font-size: 13.5px; }
+#stage-controls:empty { display: none; }
+#stage-controls .bar-text { color: var(--muted); font-weight: 600; margin-right: 4px; font-variant-numeric: tabular-nums; }
+#stage-controls .live { width: 8px; height: 8px; border-radius: 50%; background: var(--go); flex: none; animation: blink 1.6s ease-in-out infinite; }
+#stage-controls button { padding: 7px 11px; font-size: 13px; background: var(--raised); }
+#stage-controls button:hover { background: color-mix(in srgb, var(--text) 8%, var(--raised)); }
+#stage-controls button.warn { background: var(--warn); color: #2a1a00; }
+#stage-controls button.danger { background: var(--stop); color: #1d0b10; }
+#stage-controls .icon { width: 16px; height: 16px; }
+@media (max-height: 640px) {
+  .tile { height: 104px; width: 180px; }
+  .avatar.tile-av { width: 44px; height: 44px; font-size: 16px; }
+}
+
+/* ---------- Person menu ---------- */
+#user-menu {
   position: fixed;
-  top: 124px;
-  left: calc(50% + 140px);
-  transform: translateX(-50%);
-  width: 300px;
+  width: 260px;
   background: var(--bar);
   border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 12px 14px 10px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-  z-index: 11;
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.menu-head { display: flex; align-items: center; gap: 10px; padding: 6px 8px 8px; font-weight: 650; }
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  background: none;
+  color: var(--text);
+  font-weight: 500;
+  text-align: left;
+  border-radius: 8px;
+}
+.menu-item span:first-of-type { flex: 1; }
+.menu-item:hover, .menu-item:focus-visible { background: var(--raised); }
+.menu-item.bad { color: var(--stop); }
+.menu-item.bad:hover { background: color-mix(in srgb, var(--stop) 14%, transparent); }
+.menu-item .icon { width: 16px; height: 16px; }
+.menu-check { width: 16px; height: 16px; border-radius: 5px; border: 2px solid var(--muted); flex: none; }
+.menu-check.on { background: var(--accent); border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--bar); }
+.menu-line { height: 1px; background: var(--line); margin: 4px 6px; }
+.menu-volume, .menu-quality { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px 8px; }
+.menu-volume input[type="range"] { width: 100%; padding: 0; accent-color: var(--accent); }
+.menu-label { font-weight: 600; font-size: 13.5px; }
+.seg { display: flex; background: var(--raised); border-radius: 9px; padding: 3px; gap: 3px; }
+.seg button { flex: 1; padding: 5px 0; background: none; color: var(--muted); font-size: 12.5px; border-radius: 7px; }
+.seg button.on { background: var(--accent); color: #fff; }
+
+/* ---------- Confirm and report dialogs ---------- */
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+}
+.dialog-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 20px 22px 18px;
+  width: min(420px, 92vw);
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
-.fv-head { display: flex; justify-content: space-between; align-items: baseline; font-weight: 600; font-size: 13.5px; }
-.fv-foot { display: flex; justify-content: space-between; align-items: center; }
-#friend-volume input[type="range"] { width: 100%; }
-.vol-value.boosted { color: var(--warn); }
+.dialog-card h2 { margin: 0 0 2px; font: 650 18px/1.3 var(--font-display); }
+.dialog-card p { margin: 0 0 6px; }
+.dialog-card .field { display: block; font-size: 13px; font-weight: 600; margin-top: 4px; }
+.dialog-card textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  resize: vertical;
+  outline: none;
+}
+.dialog-card textarea:focus { border-color: var(--accent); }
+.dialog-buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
+.dialog-buttons button { padding: 9px 16px; }
+
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  background: var(--bar);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 16px;
+  font-weight: 600;
+  font-size: 13.5px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  z-index: 60;
+  max-width: 90vw;
+}
+
+/* ---------- Blocked users ---------- */
+.blocked-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.blocked-list li { display: flex; align-items: center; gap: 10px; }
+.blocked-list li .fname { flex: 1; font-weight: 600; }
+.blocked-list li.empty { color: var(--muted); font-size: 13px; }
+.blocked-list button { padding: 6px 12px; font-size: 13px; }
+
+[data-theme="light"] #user-menu, [data-theme="light"] #toast { box-shadow: 0 10px 30px rgba(40, 36, 70, 0.18); }
+@media (prefers-reduced-motion: reduce) {
+  #stage-controls .live { animation: none; }
+  .tile, .avatar.tile-av { transition: none; }
+}

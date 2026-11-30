@@ -1,6 +1,6 @@
 {
   "name": "friendchat",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Chat and calls with friends",
   "main": "main.js",
   "scripts": {
@@ -30,6 +30,7 @@
       "app.js",
       "calls.js",
       "settings.js",
+      "people.js",
       "config.js",
       "index.html",
       "style.css",
