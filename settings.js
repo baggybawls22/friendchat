@@ -355,7 +355,7 @@ $('output-volume').addEventListener('input', (e) => {
   const vol = Number(e.target.value);
   saveSetting('fc-volume', String(vol));
   $('output-volume-value').textContent = vol + '%';
-  document.querySelectorAll('audio.call-audio').forEach((el) => { el.volume = vol / 100; });
+  applyCallVolume();
 });
 
 $('noise-toggle').addEventListener('change', async (e) => {

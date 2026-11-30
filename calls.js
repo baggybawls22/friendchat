@@ -27,6 +27,7 @@ let screenStatsTimer = null;
 let renderCallBar = null;     // redraws the in-call bar
 let pickerSources = [];
 let pickedSourceId = null;
+let remoteAudio = null;       // your friend's voice in the current call
 let shareStats = '';          // what you're actually sending, shown in the call bar
 let shareStatsTimer = null;
 const nameOf = (id) => profiles[id] || 'Your friend';
@@ -175,6 +176,8 @@ async function joinRoom() {
       echoCancellation: v.noise, noiseSuppression: v.noise, autoGainControl: v.noise,
     },
     audioOutput: v.speaker ? { deviceId: v.speaker } : undefined,
+    // Plays voices through a volume control that can go above 100%.
+    webAudioMix: true,
     // Always send and receive full quality (it's a 1-on-1 call).
     adaptiveStream: false,
     dynacast: false,
@@ -185,7 +188,8 @@ async function joinRoom() {
     if (track.kind === 'audio') {
       const el = track.attach();
       el.classList.add('call-audio');
-      el.volume = voicePrefs().volume / 100;
+      remoteAudio = track;
+      applyCallVolume();
       document.body.appendChild(el);
     } else if (track.kind === 'video') {
       showRemoteScreen(track, call);
@@ -193,6 +197,7 @@ async function joinRoom() {
   });
   r.on(RoomEvent.TrackUnsubscribed, (track) => {
     if (track.kind === 'video') hideRemoteScreen();
+    if (track === remoteAudio) remoteAudio = null;
     track.detach().forEach((el) => el.remove());
   });
   r.on(RoomEvent.LocalTrackUnpublished, (pub) => {
@@ -236,6 +241,7 @@ function showInCall(call) {
     const s = Math.floor((Date.now() - started) / 1000);
     const time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     const buttons = [[muted ? 'Unmute' : 'Mute', toggleMute, muted ? 'warn' : '']];
+    buttons.push(['Volume', toggleFriendVolume, '']);
     buttons.push(sharing ? ['Stop sharing', stopShare, 'warn'] : ['Share screen', openSharePicker, '']);
     if (remoteScreen && screenHidden) buttons.push(['Show screen', showScreenAgain, '']);
     buttons.push(['Hang up', () => endCall('ended', null), 'danger']);
@@ -268,6 +274,8 @@ function resetCall(msg) {
   hideIncoming();
   currentCall = null;
   renderCallBar = null;
+  remoteAudio = null;
+  hideFriendVolume();
   sharing = false;
   stopShareStats();
   closeSharePicker();
@@ -514,7 +522,7 @@ function stopRinging() {
 // ---------- Screen pieces ----------
 const BAR_ICONS = {
   'Mute': 'i-mic', 'Unmute': 'i-mic-off', 'Share screen': 'i-monitor', 'Stop sharing': 'i-monitor',
-  'Show screen': 'i-expand', 'Hang up': 'i-phone-off', 'Cancel': 'i-x',
+  'Show screen': 'i-expand', 'Hang up': 'i-phone-off', 'Cancel': 'i-x', 'Volume': 'i-volume',
 };
 
 function iconEl(id) {
@@ -575,3 +583,51 @@ function updateCallButton() {
 $('incoming-accept').addEventListener('click', acceptCall);
 $('incoming-decline').addEventListener('click', declineCall);
 $('call-button').addEventListener('click', () => { if (activeFriendId) startCall(activeFriendId); });
+
+// ---------- Per-friend volume ----------
+// Each friend's volume (0-200%) is saved on this computer and used every time you call them.
+function friendVolume(id) {
+  return Number(savedSetting('fc-vol-' + id, '100'));
+}
+
+// How loud your friend plays: their own slider times the overall volume in Settings.
+function applyCallVolume() {
+  if (!remoteAudio || !currentCall) return;
+  const level = (friendVolume(currentCall.otherId) / 100) * (voicePrefs().volume / 100);
+  remoteAudio.setVolume(level);
+}
+
+function toggleFriendVolume() {
+  if (!$('friend-volume').classList.contains('hidden')) { hideFriendVolume(); return; }
+  if (!currentCall) return;
+  const id = currentCall.otherId;
+  const vol = friendVolume(id);
+  $('friend-volume-label').textContent = `${nameOf(id)}'s volume`;
+  $('friend-volume-range').value = String(vol);
+  $('friend-volume-value').textContent = vol + '%';
+  $('friend-volume').classList.remove('hidden');
+  $('friend-volume-range').focus();
+}
+
+function hideFriendVolume() {
+  $('friend-volume').classList.add('hidden');
+}
+
+function setFriendVolume(vol) {
+  if (!currentCall) return;
+  saveSetting('fc-vol-' + currentCall.otherId, String(vol));
+  $('friend-volume-range').value = String(vol);
+  $('friend-volume-value').textContent = vol + '%';
+  $('friend-volume-value').classList.toggle('boosted', vol > 100);
+  applyCallVolume();
+}
+
+$('friend-volume-range').addEventListener('input', (e) => setFriendVolume(Number(e.target.value)));
+$('friend-volume-reset').addEventListener('click', () => setFriendVolume(100));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideFriendVolume(); });
+document.addEventListener('mousedown', (e) => {
+  const pop = $('friend-volume');
+  if (pop.classList.contains('hidden')) return;
+  if (pop.contains(e.target) || e.target.closest('#call-bar')) return;
+  hideFriendVolume();
+});
