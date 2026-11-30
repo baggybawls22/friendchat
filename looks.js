@@ -306,6 +306,12 @@ function renderChatLook() {
     b.appendChild(cv);
     bgPreview(sid, cv);
   }));
+  Object.entries(typeof wallMeta === 'function' ? wallMeta() : {}).forEach(([name, m]) => tile('lib:' + name, m.title, (b) => {
+    const img = document.createElement('img');
+    img.src = m.thumb || '';
+    img.alt = '';
+    b.appendChild(img);
+  }));
   if (cl.custom) tile('custom', 'Your file: ' + (cl.custom.name || ''), (b) => {
     const el = document.createElement(cl.custom.kind === 'video' ? 'video' : 'img');
     el.src = cl.custom.url;

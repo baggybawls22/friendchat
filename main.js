@@ -1,8 +1,8 @@
 // This file starts the app and opens the window.
-const { app, BrowserWindow, session, desktopCapturer, ipcMain, screen, protocol, net, dialog } = require('electron');
+const { app, BrowserWindow, session, desktopCapturer, ipcMain, screen, protocol, net, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { pathToFileURL } = require('url');
+const { Readable } = require('stream');
 
 // Your own background picture or video is copied here and shown through fcbg://.
 // "stream" lets videos loop and seek smoothly.
@@ -59,6 +59,11 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
     },
   });
+  // Credit links (to Pixabay pages) open in your normal browser. Nothing else opens.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\/pixabay\.com\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
   mainWindow.loadFile('index.html');
 }
 
@@ -97,6 +102,7 @@ ipcMain.handle('screen:choose', (e, id) => {
 // ---------- Your own background ----------
 const WALL_TYPES = { png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', mp4: 'video', webm: 'video' };
 const WALL_MAX = 500 * 1024 * 1024; // 500 MB
+const WALL_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm' };
 const wallDir = () => path.join(app.getPath('userData'), 'wallpapers');
 
 // "slot" is 'app' for the app background, or a chat's id for that chat's own background.
@@ -136,14 +142,109 @@ ipcMain.handle('wallpaper:clear', (e, rawSlot) => {
 });
 
 
+// ---------- Live wallpapers from Pixabay ----------
+// Downloads go into the same wallpapers folder, named lib-<id>-<hd|uhd>.mp4.
+const libName = (id, quality) => `lib-${Number(id)}-${quality === 'uhd' ? 'uhd' : 'hd'}.mp4`;
+const LIB_RE = /^lib-\d+-(hd|uhd)\.mp4$/;
+const downloads = new Map(); // name -> AbortController
+
+function allowedVideoUrl(u) {
+  try {
+    const url = new URL(u);
+    if (url.protocol === 'https:' && url.hostname === 'cdn.pixabay.com') return true;
+    // Only when running from source (for testing), a local test server is allowed too.
+    return !app.isPackaged && url.protocol === 'http:' && url.hostname === '127.0.0.1';
+  } catch { return false; }
+}
+
+ipcMain.handle('wallpaper:download', async (e, { id, quality, url }) => {
+  if (!allowedVideoUrl(url)) return { error: 'That download link is not allowed.' };
+  const name = libName(id, quality);
+  const dir = wallDir();
+  fs.mkdirSync(dir, { recursive: true });
+  const final = path.join(dir, name);
+  if (fs.existsSync(final)) return { url: `fcbg://wall/${name}`, name, bytes: fs.statSync(final).size };
+  const part = final + '.part';
+  const ctrl = new AbortController();
+  downloads.set(name, ctrl);
+  try {
+    const res = await net.fetch(url, { signal: ctrl.signal });
+    if (!res.ok) throw new Error('Download failed (' + res.status + ')');
+    const total = Number(res.headers.get('content-length')) || 0;
+    if (total > 1024 * 1024 * 1024) throw new Error('That file is over 1 GB.');
+    const out = fs.createWriteStream(part);
+    const reader = res.body.getReader();
+    let got = 0, lastSent = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      got += value.length;
+      if (!out.write(Buffer.from(value))) await new Promise((r) => out.once('drain', r));
+      if (Date.now() - lastSent > 150) { lastSent = Date.now(); e.sender.send('wallpaper:progress', { name, got, total }); }
+    }
+    await new Promise((r, j) => out.end((err) => (err ? j(err) : r())));
+    fs.renameSync(part, final);
+    e.sender.send('wallpaper:progress', { name, got, total: got, done: true });
+    return { url: `fcbg://wall/${name}`, name, bytes: got };
+  } catch (err) {
+    fs.rmSync(part, { force: true });
+    return ctrl.signal.aborted ? { canceled: true } : { error: err.message || 'Download failed.' };
+  } finally {
+    downloads.delete(name);
+  }
+});
+
+ipcMain.handle('wallpaper:cancel', (e, { id, quality }) => {
+  const c = downloads.get(libName(id, quality));
+  if (c) c.abort();
+  return true;
+});
+
+ipcMain.handle('wallpaper:library', () => {
+  const dir = wallDir();
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((f) => LIB_RE.test(f))
+    .map((f) => ({ name: f, url: `fcbg://wall/${f}`, bytes: fs.statSync(path.join(dir, f)).size }));
+});
+
+ipcMain.handle('wallpaper:delete', (e, name) => {
+  if (!LIB_RE.test(String(name))) return false;
+  fs.rmSync(path.join(wallDir(), name), { force: true });
+  return true;
+});
+
 app.whenReady().then(() => {
   if (isSecondCopy) return;
   // Serves your background file. Only files in the wallpapers folder, nothing else.
   protocol.handle('fcbg', (req) => {
     const name = path.basename(decodeURIComponent(new URL(req.url).pathname));
     const file = path.join(wallDir(), name);
-    if (!/^custom-([a-z0-9]{1,40}-)?\d+\.[a-z0-9]+$/.test(name) || !fs.existsSync(file)) return new Response('Not found', { status: 404 });
-    return net.fetch(pathToFileURL(file).toString(), { headers: req.headers, bypassCustomProtocolHandlers: true });
+    if (!(/^custom-([a-z0-9]{1,40}-)?\d+\.[a-z0-9]+$/.test(name) || LIB_RE.test(name)) || !fs.existsSync(file)) return new Response('Not found', { status: 404 });
+    // Answer "give me bytes X to Y" requests, so videos can jump around and loop
+    // smoothly without reading the whole file again.
+    const size = fs.statSync(file).size;
+    const type = WALL_MIME[path.extname(name).slice(1).toLowerCase()] || 'application/octet-stream';
+    const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');
+    if (m && (m[1] || m[2])) {
+      let start = m[1] ? Number(m[1]) : size - Number(m[2]);
+      let end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+      if (start >= size || start > end) {
+        return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+      }
+      start = Math.max(0, start);
+      return new Response(Readable.toWeb(fs.createReadStream(file, { start, end })), {
+        status: 206,
+        headers: {
+          'Content-Type': type,
+          'Content-Length': String(end - start + 1),
+          'Content-Range': `bytes ${start}-${end}/${size}`,
+          'Accept-Ranges': 'bytes',
+        },
+      });
+    }
+    return new Response(Readable.toWeb(fs.createReadStream(file)), {
+      headers: { 'Content-Type': type, 'Content-Length': String(size), 'Accept-Ranges': 'bytes' },
+    });
   });
 
   // Only allow the microphone, screen capture and reading font names

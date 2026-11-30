@@ -400,6 +400,78 @@ const SCENES = {
   },
 };
 
+// ---------- Video wallpapers that loop smoothly ----------
+// Most clips weren't made to loop, so near the end a second copy starts from
+// the beginning and fades in over the first. No visible jump.
+const LOOP_FADE = 1.2; // seconds
+
+class LoopVideo {
+  constructor(layer, url, rate, onError) {
+    this.rate = rate;
+    this.paused = true;
+    this.a = this.make(url, onError);
+    this.b = null; // made only when needed, so short or still-loading clips use one decoder
+    this.cur = this.a;
+    this.swapping = false;
+    this.layer = layer;
+    this.url = url;
+    this.onError = onError;
+    layer.appendChild(this.a);
+    this.onTime = () => this.check();
+    this.a.addEventListener('timeupdate', this.onTime);
+  }
+  make(url, onError) {
+    const v = document.createElement('video');
+    v.src = url;
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = 'auto';
+    v.playbackRate = this.rate;
+    v.className = 'loop-video';
+    v.addEventListener('error', () => onError && onError());
+    v.addEventListener('ended', () => { if (v === this.cur && !this.swapping) { v.currentTime = 0; if (!this.paused) v.play().catch(() => {}); } });
+    return v;
+  }
+  check() {
+    const v = this.cur;
+    if (this.swapping || this.paused || !v.duration || v.duration < LOOP_FADE * 3) return;
+    if (v.currentTime < v.duration - LOOP_FADE * this.rate - 0.15) return;
+    if (!this.b) {
+      this.b = this.make(this.url, this.onError);
+      this.b.style.opacity = '0';
+      this.b.addEventListener('timeupdate', this.onTime);
+      this.layer.appendChild(this.b);
+    }
+    const next = v === this.a ? this.b : this.a;
+    this.swapping = true;
+    next.currentTime = 0;
+    next.playbackRate = this.rate;
+    next.play().catch(() => {});
+    next.style.zIndex = '1';
+    v.style.zIndex = '0';
+    next.style.transition = `opacity ${LOOP_FADE}s linear`;
+    next.style.opacity = '1';
+    setTimeout(() => {
+      v.pause();
+      v.style.transition = 'none';
+      v.style.opacity = '0';
+      this.cur = next;
+      this.swapping = false;
+      if (!this.paused) next.play().catch(() => {}); // in case it was paused during the fade
+    }, LOOP_FADE * 1000);
+  }
+  play() {
+    this.paused = false;
+    this.cur.play().catch(() => {});
+    if (this.swapping && this.b) (this.cur === this.a ? this.b : this.a).play().catch(() => {});
+  }
+  pause() { this.paused = true; this.a.pause(); if (this.b) this.b.pause(); }
+  set playbackRate(r) { this.rate = r; this.a.playbackRate = r; if (this.b) this.b.playbackRate = r; }
+  destroy() {
+    [this.a, this.b].forEach((v) => { if (!v) return; v.pause(); v.removeAttribute('src'); v.load(); v.remove(); });
+  }
+}
+
 // ---------- Settings ----------
 function bgPrefs() {
   let custom = null;
@@ -411,6 +483,12 @@ function bgPrefs() {
     pick = cl.bg;
     custom = cl.bg === 'custom' ? cl.custom || null : custom;
   }
+  // A downloaded live wallpaper: 'lib:lib-123-hd.mp4'
+  if (pick.startsWith('lib:')) {
+    custom = { url: 'fcbg://wall/' + pick.slice(4), kind: 'video', name: pick.slice(4) };
+    pick = 'custom';
+  }
+  if (bgTemp) { pick = 'custom'; custom = bgTemp; }
   return {
     pick,                                             // 'none', a scene id, 'grad:...', or 'custom'
     dim: Number(savedSetting('fc-bg-dim', '40')),     // how much the app darkens it, 0-90
@@ -421,7 +499,12 @@ function bgPrefs() {
 }
 
 // ---------- Running it ----------
-let bgKey = null; // what's showing, so switching chats doesn't restart the same background
+let bgKey = null;
+let bgTemp = null; // a wallpaper you're previewing before downloading it
+
+// Shows a video behind the app until bgEndPreview() (used by the wallpaper browser).
+function bgPreviewVideo(url) { bgTemp = { url, kind: 'video', name: 'preview' }; bgStart(); }
+function bgEndPreview() { bgTemp = null; bgStart(); } // what's showing, so switching chats doesn't restart the same background
 
 function bgStart(force) {
   const p = bgPrefs();
@@ -452,15 +535,7 @@ function bgStart(force) {
 
   if (p.pick === 'custom') {
     if (p.custom.kind === 'video') {
-      const v = document.createElement('video');
-      v.src = p.custom.url;
-      v.muted = true;
-      v.loop = true;
-      v.playsInline = true;
-      v.playbackRate = Math.max(0.25, p.speed / 100);
-      v.addEventListener('error', () => bgBroken());
-      layer.appendChild(v);
-      bgVideo = v;
+      bgVideo = new LoopVideo(layer, p.custom.url, Math.max(0.25, p.speed / 100), bgBroken);
     } else {
       const img = document.createElement('img');
       img.src = p.custom.url;
@@ -485,9 +560,12 @@ function bgStart(force) {
 
 // The picture or video file is gone (for example it was deleted).
 function bgBroken() {
+  if (bgTemp) { bgTemp = null; bgStart(true); if (typeof wallPreviewFailed === 'function') wallPreviewFailed(); return; }
+  const saved = savedSetting('fc-bg', '');
   const cl = typeof currentChatLook === 'function' ? currentChatLook() : null;
-  if (cl && cl.bg === 'custom') setChatLook(activeFriendId, 'bg', 'app');
+  if (cl && (cl.bg === 'custom' || String(cl.bg).startsWith('lib:'))) setChatLook(activeFriendId, 'bg', 'app');
   else saveSetting('fc-bg', 'none');
+  if (saved.startsWith('lib:') && typeof forgetWallpaper === 'function') forgetWallpaper(saved.slice(4));
   bgStart(true);
   if (typeof renderBackgrounds === 'function' && !$('settings').classList.contains('hidden')) renderBackgrounds();
 }
@@ -495,7 +573,7 @@ function bgBroken() {
 function bgStop() {
   cancelAnimationFrame(bgFrame);
   bgFrame = 0;
-  if (bgVideo) { bgVideo.pause(); bgVideo.removeAttribute('src'); bgVideo.load(); bgVideo = null; }
+  if (bgVideo) { bgVideo.destroy(); bgVideo = null; }
   bgScene = null;
   bgCanvas = null;
   bgCtx = null;
@@ -526,7 +604,7 @@ function bgUpdatePaused() {
   bgPaused = bgShouldPause();
   if (bgVideo) {
     if (bgPaused) bgVideo.pause();
-    else bgVideo.play().catch(() => {});
+    else bgVideo.play();
   }
   if (bgScene && !bgPaused && !bgFrame) {
     bgLast = 0;

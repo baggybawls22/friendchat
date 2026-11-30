@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: fcbg: https://yjnzxcletpmjwjpgutvg.supabase.co; media-src 'self' blob: mediastream: fcbg:; connect-src https://*.supabase.co wss://*.supabase.co https://*.livekit.cloud wss://*.livekit.cloud">
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: fcbg: https://yjnzxcletpmjwjpgutvg.supabase.co https://cdn.pixabay.com; media-src 'self' blob: mediastream: fcbg: https://cdn.pixabay.com; connect-src https://*.supabase.co wss://*.supabase.co https://*.livekit.cloud wss://*.livekit.cloud">
   <title>FriendChat</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -208,6 +208,46 @@
     <p class="muted small">Only you see this. Your friend keeps their own look.</p>
   </div>
 
+  <!-- Live wallpaper browser -->
+  <div id="walls" class="overlay hidden" role="dialog" aria-labelledby="walls-title">
+    <div class="walls-card">
+      <div class="walls-head">
+        <h2 id="walls-title">Live wallpapers</h2>
+        <div class="walls-tabs seg" role="tablist">
+          <button role="tab" data-wtab="browse">Browse</button>
+          <button role="tab" data-wtab="mine">Downloaded</button>
+        </div>
+        <span class="spacer"></span>
+        <button id="walls-close" class="icon-btn" aria-label="Close wallpapers">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+        </button>
+      </div>
+      <div id="walls-browse">
+        <input id="walls-search" placeholder="Search wallpapers, like rain, galaxy or city night" aria-label="Search wallpapers" spellcheck="false" maxlength="60">
+        <div id="walls-chips" class="chips"></div>
+        <div id="walls-grid" class="walls-grid"></div>
+        <p id="walls-status" class="muted small center"></p>
+        <button id="walls-more" class="ghost hidden">Load more</button>
+        <p class="muted small credit">Hover a wallpaper to see it move. Click it to try it behind the app. Videos from <a href="https://pixabay.com/" target="_blank" rel="noopener">Pixabay</a>.</p>
+      </div>
+      <div id="walls-mine" class="hidden">
+        <p id="walls-mine-total" class="muted small"></p>
+        <ul id="walls-mine-list" class="mine-list"></ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shown while you try a wallpaper behind the app -->
+  <div id="wall-bar" class="hidden" role="region" aria-label="Wallpaper preview">
+    <button id="wall-bar-back" class="ghost">Back</button>
+    <div class="wall-bar-info">
+      <strong id="wall-bar-title"></strong>
+      <span class="muted small">by <a id="wall-bar-credit" href="https://pixabay.com/" target="_blank" rel="noopener"></a> on Pixabay</span>
+      <span id="wall-bar-status" class="small"></span>
+    </div>
+    <div id="wall-bar-actions"></div>
+  </div>
+
   <!-- Someone's profile card -->
   <div id="profile-pop" class="hidden" role="dialog" aria-label="Profile"></div>
   <div id="incoming" class="hidden">
@@ -356,6 +396,9 @@
           <section>
             <h3>Background</h3>
             <p class="muted small">Moving scenes drawn by the app, or your own picture, GIF or video. Hover a scene to see it move.</p>
+            <button id="bg-browse" class="primary browse-btn">
+              <svg class="icon" aria-hidden="true"><use href="#i-monitor"/></svg><span>Browse live wallpapers</span>
+            </button>
             <div id="bg-list" class="bg-grid"></div>
             <p id="bg-status" class="muted small"></p>
             <div class="color-row">
@@ -533,5 +576,6 @@
   <script src="looks.js"></script>
   <script src="cards.js"></script>
   <script src="background.js"></script>
+  <script src="walls.js"></script>
 </body>
 </html>

@@ -508,6 +508,17 @@ function renderBackgrounds() {
     art.style.background = `linear-gradient(160deg, ${$('bg-g1').value}, ${$('bg-g2').value})`;
   }, () => choose(`grad:${$('bg-g1').value},${$('bg-g2').value}`));
 
+  // Live wallpapers you downloaded
+  Object.entries(typeof wallMeta === 'function' ? wallMeta() : {}).forEach(([name, m]) => {
+    const c = card('lib:' + name, m.title, (art) => {
+      const img = document.createElement('img');
+      img.src = m.thumb || '';
+      img.alt = '';
+      art.appendChild(img);
+    }, () => choose('lib:' + name));
+    c.title = `${m.title}, by ${m.author} on Pixabay`;
+  });
+
   const own = card('custom', p.custom ? 'Your own' : 'Your own...', (art) => {
     if (p.custom && p.custom.kind === 'image') {
       const img = document.createElement('img');

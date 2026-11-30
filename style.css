@@ -1147,3 +1147,85 @@ textarea#bio-input:focus { border-color: var(--accent); }
   .pcard, .pcard::before, .pcard::after, .msg.new, .name-grad { animation: none !important; }
 }
 .swatch.auto.app-swatch { background: var(--raised); color: var(--text); padding: 0 9px; }
+
+/* ---------- Live wallpaper browser ---------- */
+#bg-layer .loop-video { position: absolute; inset: 0; }
+.browse-btn { margin: 4px 0 12px; }
+#walls { z-index: 48; }
+.walls-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: calc(18px * var(--rs, 1));
+  width: min(1040px, 96vw);
+  height: min(760px, 92vh);
+  display: flex;
+  flex-direction: column;
+  padding: 18px 22px;
+  gap: 12px;
+  overflow: hidden;
+}
+.walls-head { display: flex; align-items: center; gap: 16px; }
+.walls-head h2 { margin: 0; font: 700 20px/1.2 var(--font-display); }
+.walls-tabs { width: 240px; }
+#walls-browse, #walls-mine { display: flex; flex-direction: column; gap: 10px; min-height: 0; flex: 1; overflow-y: auto; padding-right: 4px; }
+#walls-browse.hidden, #walls-mine.hidden { display: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { padding: 5px 12px; font-size: 12.5px; background: var(--raised); border: 1px solid transparent; border-radius: 999px; }
+.chip.on { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 18%, var(--raised)); }
+.walls-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.wall-card { flex-direction: column; align-items: stretch; gap: 4px; padding: 6px 6px 8px; background: var(--raised); border: 2px solid transparent; text-align: left; font-weight: 500; }
+.wall-card:hover { border-color: var(--accent); background: var(--raised); }
+.wall-art { position: relative; aspect-ratio: 16 / 9; border-radius: calc(8px * var(--rs, 1)); overflow: hidden; background: var(--ink); display: block; }
+.wall-art img, .wall-art video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.wall-badge, .wall-len, .wall-got {
+  position: absolute;
+  z-index: 1;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+}
+.wall-badge { left: 6px; top: 6px; }
+.wall-len { right: 6px; bottom: 6px; font-variant-numeric: tabular-nums; }
+.wall-got { left: 6px; bottom: 6px; background: var(--go); color: #08241c; }
+.wall-title { font-weight: 650; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+.wall-by { padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.center { text-align: center; }
+#walls-more { align-self: center; }
+.credit { margin: 4px 0 0; }
+.credit a, .wall-bar-info a { color: var(--accent); }
+
+#wall-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  width: min(860px, 94vw);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--bar) 92%, transparent);
+  border: 1px solid var(--line);
+  border-radius: calc(16px * var(--rs, 1));
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+  z-index: 47;
+}
+.wall-bar-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.wall-bar-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#wall-bar-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+#wall-bar-actions button { padding: 8px 12px; font-size: 13px; }
+.dl-progress { display: flex; flex-direction: column; gap: 4px; min-width: 170px; }
+.dl-bar { height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; }
+.dl-bar span { display: block; height: 100%; background: var(--accent-fill); transition: width 0.15s linear; }
+
+.mine-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mine-row { display: flex; align-items: center; gap: 14px; padding: 8px; background: var(--raised); border-radius: calc(10px * var(--rs, 1)); border: 2px solid transparent; }
+.mine-row.on { border-color: var(--accent); }
+.mine-row img { width: 128px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: calc(6px * var(--rs, 1)); background: var(--ink); flex: none; }
+.mine-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.mine-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mine-actions { display: flex; gap: 6px; align-items: center; }
+.mine-actions button { padding: 7px 12px; font-size: 13px; }

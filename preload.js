@@ -13,4 +13,10 @@ contextBridge.exposeInMainWorld('wallpaper', {
   pick: (slot) => ipcRenderer.invoke('wallpaper:pick', slot || 'app'),
   // Deletes your custom background file.
   clear: (slot) => ipcRenderer.invoke('wallpaper:clear', slot || 'app'),
+  // Live wallpapers from Pixabay
+  download: (id, quality, url) => ipcRenderer.invoke('wallpaper:download', { id, quality, url }),
+  cancel: (id, quality) => ipcRenderer.invoke('wallpaper:cancel', { id, quality }),
+  library: () => ipcRenderer.invoke('wallpaper:library'),
+  remove: (name) => ipcRenderer.invoke('wallpaper:delete', name),
+  onProgress: (fn) => ipcRenderer.on('wallpaper:progress', (e, p) => fn(p)),
 });
