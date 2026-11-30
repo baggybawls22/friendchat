@@ -186,6 +186,34 @@
       </section>
 
       <section>
+        <h3>Voice</h3>
+        <div class="voice-grid">
+          <label for="mic-select">Microphone</label>
+          <div class="voice-control">
+            <select id="mic-select"></select>
+            <div class="meter" title="Talk to test your microphone"><span id="mic-meter"></span></div>
+          </div>
+
+          <label for="speaker-select">Speakers</label>
+          <div class="voice-control row">
+            <select id="speaker-select"></select>
+            <button id="speaker-test" class="ghost">Play test sound</button>
+          </div>
+
+          <label for="output-volume">Volume</label>
+          <div class="voice-control row">
+            <input id="output-volume" type="range" min="0" max="100" step="5">
+            <span id="output-volume-value" class="vol-value">100%</span>
+          </div>
+        </div>
+        <label class="check-row">
+          <input id="noise-toggle" type="checkbox">
+          <span>Noise suppression and echo cancellation <span class="muted small">(cuts background noise and stops echo when you're not on headphones)</span></span>
+        </label>
+        <p id="voice-status" class="muted small"></p>
+      </section>
+
+      <section>
         <h3>App theme</h3>
         <div id="theme-list" class="themes"></div>
       </section>

@@ -167,8 +167,14 @@ async function joinRoom() {
   }
 
   const RoomEvent = LivekitClient.RoomEvent;
+  const v = voicePrefs();
   const r = new LivekitClient.Room({
-    audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    // Your microphone, speakers and noise settings from Settings > Voice.
+    audioCaptureDefaults: {
+      deviceId: v.mic || undefined,
+      echoCancellation: v.noise, noiseSuppression: v.noise, autoGainControl: v.noise,
+    },
+    audioOutput: v.speaker ? { deviceId: v.speaker } : undefined,
     // Always send and receive full quality (it's a 1-on-1 call).
     adaptiveStream: false,
     dynacast: false,
@@ -179,6 +185,7 @@ async function joinRoom() {
     if (track.kind === 'audio') {
       const el = track.attach();
       el.classList.add('call-audio');
+      el.volume = voicePrefs().volume / 100;
       document.body.appendChild(el);
     } else if (track.kind === 'video') {
       showRemoteScreen(track, call);
@@ -475,6 +482,9 @@ function startRinging(incoming) {
   try {
     ringAudio = new AudioContext();
   } catch (e) { return; }
+  // Ring through the speakers chosen in Settings.
+  const speaker = voicePrefs().speaker;
+  if (speaker && ringAudio.setSinkId) ringAudio.setSinkId(speaker).catch(() => {});
   const beep = (freq, at, len) => {
     const o = ringAudio.createOscillator();
     const g = ringAudio.createGain();

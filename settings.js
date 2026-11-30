@@ -46,12 +46,14 @@ function openSettings() {
   renderMyColors();
   renderThemes();
   renderAccents();
+  openVoiceSettings();
   $('settings').classList.remove('hidden');
   $('settings-close').focus();
 }
 
 function closeSettings() {
   $('settings').classList.add('hidden');
+  stopMicMeter();
 }
 
 // ---------- Your color ----------
@@ -200,3 +202,184 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('sett
 $('pic-upload').addEventListener('click', () => $('pic-file').click());
 $('pic-file').addEventListener('change', (e) => uploadPicture(e.target.files[0]));
 $('pic-remove').addEventListener('click', removePicture);
+
+// ---------- Voice: microphone, speakers, volume, noise suppression ----------
+// Saved on this computer. calls.js reads them when a call starts.
+function voicePrefs() {
+  return {
+    mic: savedSetting('fc-mic', ''),          // '' means the Windows default
+    speaker: savedSetting('fc-speaker', ''),
+    volume: Number(savedSetting('fc-volume', '100')),
+    noise: savedSetting('fc-noise', 'on') === 'on',
+  };
+}
+
+let meterStream = null;
+let meterCtx = null;
+let meterFrame = 0;
+
+async function openVoiceSettings() {
+  const v = voicePrefs();
+  $('output-volume').value = String(v.volume);
+  $('output-volume-value').textContent = v.volume + '%';
+  $('noise-toggle').checked = v.noise;
+  $('voice-status').textContent = '';
+  await startMicMeter();   // also unlocks the real device names
+  await fillDeviceLists();
+}
+
+async function fillDeviceLists() {
+  let devices = [];
+  try { devices = await navigator.mediaDevices.enumerateDevices(); } catch {}
+  const v = voicePrefs();
+  // Windows lists "default" and "communications" as extra copies; our "Default" option covers them.
+  const real = (kind) => devices.filter((d) => d.kind === kind && d.deviceId && !['default', 'communications'].includes(d.deviceId));
+
+  const fill = (select, list, saved, noun) => {
+    select.innerHTML = '';
+    const def = document.createElement('option');
+    def.value = '';
+    def.textContent = 'Windows default';
+    select.appendChild(def);
+    list.forEach((d, i) => {
+      const o = document.createElement('option');
+      o.value = d.deviceId;
+      o.textContent = d.label || `${noun} ${i + 1}`;
+      select.appendChild(o);
+    });
+    // If the saved device is unplugged, show default (but keep the choice for when it's back).
+    select.value = list.some((d) => d.deviceId === saved) ? saved : '';
+  };
+
+  fill($('mic-select'), real('audioinput'), v.mic, 'Microphone');
+  const outs = real('audiooutput');
+  const canPickSpeaker = typeof HTMLMediaElement.prototype.setSinkId === 'function';
+  fill($('speaker-select'), canPickSpeaker ? outs : [], v.speaker, 'Speakers');
+  $('speaker-select').disabled = !canPickSpeaker;
+}
+
+function micConstraints(v) {
+  return {
+    deviceId: v.mic ? { exact: v.mic } : undefined,
+    echoCancellation: v.noise,
+    noiseSuppression: v.noise,
+    autoGainControl: v.noise,
+  };
+}
+
+// The bar under the microphone menu moves when you talk.
+async function startMicMeter() {
+  stopMicMeter();
+  const v = voicePrefs();
+  const bar = $('mic-meter');
+  try {
+    try {
+      meterStream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(v) });
+    } catch (e) {
+      if (e.name !== 'OverconstrainedError' && e.name !== 'NotFoundError') throw e;
+      meterStream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints({ ...v, mic: '' }) });
+      $('voice-status').textContent = 'Your chosen microphone isn\'t plugged in, so the default one is being used.';
+    }
+  } catch (e) {
+    $('voice-status').textContent = e.name === 'NotAllowedError'
+      ? 'Microphone is blocked. In Windows Settings, go to Privacy & security, then Microphone, and allow desktop apps.'
+      : 'No microphone found.';
+    bar.style.width = '0%';
+    return;
+  }
+  meterCtx = new AudioContext();
+  const analyser = meterCtx.createAnalyser();
+  analyser.fftSize = 512;
+  meterCtx.createMediaStreamSource(meterStream).connect(analyser);
+  const data = new Float32Array(analyser.fftSize);
+  const tick = () => {
+    analyser.getFloatTimeDomainData(data);
+    let sum = 0;
+    for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+    const level = Math.min(1, Math.sqrt(sum / data.length) * 4);
+    bar.style.width = Math.round(level * 100) + '%';
+    bar.classList.toggle('loud', level > 0.85);
+    meterFrame = requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+function stopMicMeter() {
+  cancelAnimationFrame(meterFrame);
+  if (meterStream) { meterStream.getTracks().forEach((t) => t.stop()); meterStream = null; }
+  if (meterCtx) { meterCtx.close().catch(() => {}); meterCtx = null; }
+  const bar = $('mic-meter');
+  if (bar) bar.style.width = '0%';
+}
+
+// A short two-note chime through the chosen speakers at the chosen volume.
+async function playTestSound() {
+  const v = voicePrefs();
+  const ctx = new AudioContext();
+  try { if (v.speaker && ctx.setSinkId) await ctx.setSinkId(v.speaker); } catch {}
+  const now = ctx.currentTime;
+  [[660, 0], [880, 0.18]].forEach(([freq, at]) => {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, now + at);
+    g.gain.exponentialRampToValueAtTime(0.3 * (v.volume / 100) + 0.0001, now + at + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.35);
+    o.connect(g).connect(ctx.destination);
+    o.start(now + at);
+    o.stop(now + at + 0.4);
+  });
+  setTimeout(() => ctx.close().catch(() => {}), 900);
+}
+
+// Changes take effect right away, even in the middle of a call.
+$('mic-select').addEventListener('change', async (e) => {
+  saveSetting('fc-mic', e.target.value);
+  $('voice-status').textContent = '';
+  startMicMeter();
+  if (room) {
+    try { await room.switchActiveDevice('audioinput', e.target.value || 'default'); }
+    catch (err) { console.error(err); }
+  }
+});
+
+$('speaker-select').addEventListener('change', async (e) => {
+  saveSetting('fc-speaker', e.target.value);
+  if (room) {
+    try { await room.switchActiveDevice('audiooutput', e.target.value || 'default'); }
+    catch (err) { console.error(err); }
+  }
+});
+
+$('output-volume').addEventListener('input', (e) => {
+  const vol = Number(e.target.value);
+  saveSetting('fc-volume', String(vol));
+  $('output-volume-value').textContent = vol + '%';
+  document.querySelectorAll('audio.call-audio').forEach((el) => { el.volume = vol / 100; });
+});
+
+$('noise-toggle').addEventListener('change', async (e) => {
+  saveSetting('fc-noise', e.target.checked ? 'on' : 'off');
+  startMicMeter();
+  if (room) {
+    const pub = room.localParticipant.getTrackPublication(LivekitClient.Track.Source.Microphone);
+    const v = voicePrefs();
+    if (pub && pub.track) {
+      try {
+        await pub.track.restartTrack({
+          deviceId: v.mic || undefined,
+          echoCancellation: v.noise, noiseSuppression: v.noise, autoGainControl: v.noise,
+        });
+      } catch (err) { console.error(err); }
+    }
+  }
+});
+
+$('speaker-test').addEventListener('click', playTestSound);
+
+// Refresh the lists when a headset is plugged in or unplugged.
+if (navigator.mediaDevices) {
+  navigator.mediaDevices.addEventListener('devicechange', () => {
+    if (!$('settings').classList.contains('hidden')) fillDeviceLists();
+  });
+}
