@@ -38,7 +38,7 @@ function friendshipWith(id) {
 }
 
 function inCallWith(id) {
-  return !!(currentCall && room && currentCall.status === 'accepted' && currentCall.otherId === id);
+  return !!(currentCall && currentCall.status === 'accepted' && callPeer(id));
 }
 
 // ---------- The menu ----------
@@ -195,7 +195,7 @@ function fillUserMenu(id) {
     }));
 
     // Stream quality: ask your friend's app to send you a smaller picture.
-    const friend = remoteFriend();
+    const friend = callPeer(id);
     if (friend && friend.isScreenShareEnabled) {
       const q = document.createElement('div');
       q.className = 'menu-quality';

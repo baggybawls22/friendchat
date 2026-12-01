@@ -2,7 +2,9 @@
 // Uses db, me, profiles and $ from app.js.
 
 let room = null;          // the LiveKit connection while in a call
-let currentCall = null;   // { id, otherId, role: 'caller' | 'callee', status }
+let currentCall = null;   // { id, otherId, role: 'caller' | 'callee', status, room }
+const invites = new Map(); // call rows you sent to add people to this call: id -> { friendId, timer }
+const MAX_IN_CALL = 8;
 let callChannel = null;
 let ringTimer = null;
 let ringInterval = null;
@@ -21,13 +23,12 @@ const QUALITY = {
   '4k60': { label: '4K, 60 fps (needs fast internet)', w: 3840, h: 2160, fps: 60, bitrate: 20000000, hint: 'motion' },
 };
 let sharing = false;          // you are sharing your screen
-let remoteScreen = null;      // { track, el } when your friend is sharing
+let remoteScreen = null;      // { track, el, who } when someone in the call is sharing
 let screenHidden = false;
 let screenStatsTimer = null;
 let renderCallBar = null;     // redraws the in-call bar
 let pickerSources = [];
 let pickedSourceId = null;
-let remoteAudio = null;       // your friend's voice in the current call
 let shareStats = '';          // what you're actually sending, shown in the call bar
 let shareStatsTimer = null;
 let shareQ = null;            // the quality you picked when you started sharing
@@ -91,7 +92,7 @@ function stopCalls() {
 // ---------- Making a call ----------
 async function startCall(friendId) {
   if (currentCall) return;
-  currentCall = { id: null, otherId: friendId, role: 'caller', status: 'ringing' };
+  currentCall = { id: null, otherId: friendId, role: 'caller', status: 'ringing', room: null };
   loadLiveKit().catch(() => {}); // get it ready while it rings
   updateCallButton();
   showCallBar(`Calling ${nameOf(friendId)}...`, [['Cancel', () => endCall('ended', null), 'danger']]);
@@ -108,6 +109,7 @@ async function startCall(friendId) {
     return;
   }
   currentCall.id = data.id;
+  currentCall.room = data.id;
   startRinging(false);
   ringTimer = setTimeout(() => {
     if (currentCall && currentCall.id === data.id && currentCall.status === 'ringing') {
@@ -127,10 +129,11 @@ function onCallInsert(c) {
     return;
   }
 
-  currentCall = { id: c.id, otherId: c.caller, role: 'callee', status: 'ringing' };
+  currentCall = { id: c.id, otherId: c.caller, role: 'callee', status: 'ringing', room: c.room || c.id };
+  ensureProfile(c.caller);
   loadLiveKit().catch(() => {}); // get it ready while it rings
   updateCallButton();
-  showIncoming(c.caller);
+  showIncoming(c.caller, !!c.room);
   startRinging(true);
   ringTimer = setTimeout(() => {
     if (currentCall && currentCall.id === c.id && currentCall.status === 'ringing') {
@@ -140,6 +143,7 @@ function onCallInsert(c) {
 }
 
 function onCallUpdate(c) {
+  if (invites.has(c.id)) { onInviteUpdate(c); return; }
   if (!currentCall || c.id !== currentCall.id) return;
 
   if (c.status === 'accepted' && currentCall.role === 'caller' && currentCall.status === 'ringing') {
@@ -150,6 +154,8 @@ function onCallUpdate(c) {
   }
 
   if (['declined', 'ended', 'missed'].includes(c.status)) {
+    // Once you're in, you stay until you hang up or everyone else leaves.
+    if (room && currentCall.status === 'accepted') return;
     const other = nameOf(currentCall.otherId);
     let msg = 'Call ended.';
     if (c.status === 'declined' && currentCall.role === 'caller') msg = `${other} can't talk right now.`;
@@ -207,27 +213,28 @@ async function joinRoom() {
     audioOutput: v.speaker ? { deviceId: v.speaker } : undefined,
     // Plays voices through a volume control that can go above 100%.
     webAudioMix: true,
-    // Always send and receive full quality (it's a 1-on-1 call).
+    // Always send and receive full quality (calls are small).
     adaptiveStream: false,
     dynacast: false,
   });
   room = r;
 
-  r.on(RoomEvent.TrackSubscribed, (track) => {
+  r.on(RoomEvent.TrackSubscribed, (track, pub, p) => {
     if (track.kind === 'audio') {
       const el = track.attach();
       el.classList.add('call-audio');
-      remoteAudio = track;
-      applyCallVolume();
       document.body.appendChild(el);
+      applyCallVolume();
     } else if (track.kind === 'video') {
-      showRemoteScreen(track, call);
+      showRemoteScreen(track, p.identity);
     }
   });
   r.on(RoomEvent.TrackUnsubscribed, (track) => {
-    if (track.kind === 'video') hideRemoteScreen();
-    if (track === remoteAudio) remoteAudio = null;
     track.detach().forEach((el) => el.remove());
+    if (track.kind === 'video' && remoteScreen && remoteScreen.track === track) {
+      hideRemoteScreen();
+      showAnyScreen();
+    }
   });
   r.on(RoomEvent.LocalTrackUnpublished, (pub) => {
     if (pub.source === LivekitClient.Track.Source.ScreenShare) {
@@ -241,14 +248,25 @@ async function joinRoom() {
   // Keep the call tiles up to date: who's talking, muted, deafened or sharing.
   r.on(RoomEvent.ActiveSpeakersChanged, (speakers) => showSpeaking(speakers));
   [RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.TrackPublished, RoomEvent.TrackUnpublished,
-    RoomEvent.LocalTrackPublished, RoomEvent.ParticipantConnected].forEach((ev) => r.on(ev, renderStage));
+    RoomEvent.LocalTrackPublished].forEach((ev) => r.on(ev, renderStage));
+  r.on(RoomEvent.ParticipantConnected, (p) => {
+    invites.forEach((v, id) => { if (v.friendId === p.identity) { clearTimeout(v.timer); invites.delete(id); } });
+    ensureProfile(p.identity);
+    renderStage();
+    sendMyState();
+    applyCallVolume();
+    applyViewerLimit();
+  });
   r.on(RoomEvent.ParticipantAttributesChanged, (changed, p) => {
     renderStage();
-    // Your friend asked for a lower quality stream to save data.
-    if (p && p !== r.localParticipant && 'view' in changed) applyViewerLimit();
+    // Someone asked for a lower quality stream to save data.
+    if (p && p !== r.localParticipant && ('view_' + me.id) in changed) applyViewerLimit();
   });
   r.on(RoomEvent.ParticipantDisconnected, () => {
-    if (currentCall === call) endCall('ended', null);
+    if (currentCall !== call) return;
+    // The call ends when the last other person leaves.
+    if (r.remoteParticipants.size === 0 && !invites.size) endCall('ended', null);
+    else { renderStage(); applyViewerLimit(); }
   });
   r.on(RoomEvent.Disconnected, () => {
     if (currentCall === call) resetCall('Call ended.');
@@ -260,6 +278,7 @@ async function joinRoom() {
     micMuted = false;
     deafened = false;
     await r.localParticipant.setMicrophoneEnabled(true);
+    r.remoteParticipants.forEach((p) => ensureProfile(p.identity));
     sendMyState();
   } catch (e) {
     console.error(e);
@@ -285,6 +304,7 @@ function showInCall(call) {
     const buttons = [[micMuted ? 'Unmute' : 'Mute', () => setMuted(!micMuted), micMuted ? 'warn' : '']];
     buttons.push([deafened ? 'Undeafen' : 'Deafen', toggleDeafen, deafened ? 'warn' : '']);
     buttons.push(sharing ? ['Stop sharing', stopShare, 'warn'] : ['Share screen', openSharePicker, '']);
+    buttons.push(['Add', (e) => openAddMenu(e.currentTarget), '']);
     if (remoteScreen && screenHidden) buttons.push(['Show screen', showScreenAgain, '']);
     buttons.push(['Hang up', () => endCall('ended', null), 'danger']);
     const what = sharing ? `Sharing your screen${shareStats ? ': ' + shareStats : ''}` : 'Voice connected';
@@ -329,7 +349,9 @@ async function toggleDeafen() {
 // Lets your friend's tile show that you're deafened, and what stream quality you want from them.
 function sendMyState() {
   if (!room || !currentCall) return;
-  const attrs = { deafened: deafened ? 'true' : 'false', view: viewQuality(currentCall.otherId) };
+  // view_<id> is the stream quality you want from that person when they share.
+  const attrs = { deafened: deafened ? 'true' : 'false' };
+  room.remoteParticipants.forEach((p) => { attrs['view_' + p.identity] = viewQuality(p.identity); });
   room.localParticipant.setAttributes(attrs).catch((e) => console.warn('Could not send call status', e));
 }
 
@@ -337,8 +359,11 @@ function sendMyState() {
 function endCall(status, msg) {
   if (!currentCall) return;
   const id = currentCall.id;
+  // In a group call, leaving doesn't end it for the others.
+  const othersStay = !!(room && room.remoteParticipants.size > 0);
+  cancelInvites();
   resetCall(msg === undefined ? 'Call ended.' : msg);
-  if (id) db.from('calls').update({ status }).eq('id', id).then(() => {});
+  if (id && !othersStay) db.from('calls').update({ status }).eq('id', id).then(() => {});
 }
 
 function resetCall(msg) {
@@ -348,7 +373,7 @@ function resetCall(msg) {
   hideIncoming();
   currentCall = null;
   renderCallBar = null;
-  remoteAudio = null;
+  cancelInvites();
   micMuted = false;
   deafened = false;
   shareQ = null;
@@ -515,16 +540,16 @@ function stopShareStats() {
 }
 
 // ---------- Watching your friend's screen ----------
-function showRemoteScreen(track, call) {
+function showRemoteScreen(track, who) {
   hideRemoteScreen();
   const el = track.attach();
   el.muted = true;
   el.autoplay = true;
   el.playsInline = true;
   $('screen-video').appendChild(el);
-  remoteScreen = { track, el };
+  remoteScreen = { track, el, who };
   screenHidden = false;
-  $('screen-label').textContent = `${nameOf(call.otherId)}'s screen`;
+  $('screen-label').textContent = `${nameOf(who)}'s screen`;
   $('screen-view').classList.remove('hidden');
 
   // Show the real resolution and frame rate you're receiving.
@@ -550,6 +575,15 @@ function hideRemoteScreen() {
   $('screen-view').classList.add('hidden');
   $('screen-stats').textContent = '';
   if (renderCallBar) renderCallBar();
+}
+
+// When one person stops sharing, switch to anyone else who still is.
+function showAnyScreen() {
+  if (!room || remoteScreen) return;
+  for (const p of room.remoteParticipants.values()) {
+    const pub = p.getTrackPublication(LivekitClient.Track.Source.ScreenShare);
+    if (pub && pub.track) { showRemoteScreen(pub.track, p.identity); return; }
+  }
 }
 
 function showScreenAgain() {
@@ -613,7 +647,7 @@ function stopRinging() {
 const BAR_ICONS = {
   'Mute': 'i-mic', 'Unmute': 'i-mic-off', 'Share screen': 'i-monitor', 'Stop sharing': 'i-monitor',
   'Show screen': 'i-expand', 'Hang up': 'i-phone-off', 'Cancel': 'i-x',
-  'Deafen': 'i-headphones', 'Undeafen': 'i-headphones-off',
+  'Deafen': 'i-headphones', 'Undeafen': 'i-headphones-off', 'Add': 'i-user-plus',
 };
 
 function iconEl(id) {
@@ -660,8 +694,9 @@ function hideCallBar() {
   $('call-bar').classList.add('hidden');
 }
 
-function showIncoming(callerId) {
+function showIncoming(callerId, group) {
   $('incoming-name').textContent = nameOf(callerId);
+  $('incoming-what').textContent = group ? 'is adding you to a call' : 'is calling you';
   paintAvatar($('incoming-avatar'), callerId);
   $('incoming').classList.remove('hidden');
 }
@@ -702,18 +737,24 @@ function viewQuality(id) {
 
 // How loud your friend plays: their own slider times the overall volume in Settings.
 function applyCallVolume() {
-  if (!remoteAudio || !currentCall) return;
-  const id = currentCall.otherId;
-  const level = deafened || mutedForMe(id) ? 0 : (friendVolume(id) / 100) * (voicePrefs().volume / 100);
-  remoteAudio.setVolume(level);
+  if (!room || !currentCall) return;
+  const all = voicePrefs().volume / 100;
+  room.remoteParticipants.forEach((p) => {
+    const id = p.identity;
+    p.setVolume(deafened || mutedForMe(id) ? 0 : (friendVolume(id) / 100) * all);
+  });
 }
 
-// When you're sharing and your friend asked for less, send them a smaller picture.
-// Only your friend sees it, since a call is just the two of you.
+// When you're sharing and everyone watching asked for less, send a smaller picture.
+// If anyone wants full quality, everyone gets full quality.
 async function applyViewerLimit() {
   if (!room || !sharing || !shareQ) return;
-  const friend = [...room.remoteParticipants.values()][0];
-  const want = Number(friend && friend.attributes && friend.attributes.view) || 0;
+  let want = 0;
+  for (const p of room.remoteParticipants.values()) {
+    const v = Number(p.attributes && p.attributes['view_' + me.id]) || 0;
+    if (!v) { want = 0; break; }
+    want = Math.max(want, v);
+  }
   const pub = [...room.localParticipant.trackPublications.values()]
     .find((p) => p.source === LivekitClient.Track.Source.ScreenShare);
   const sender = pub && pub.track && pub.track.sender;
@@ -728,30 +769,26 @@ async function applyViewerLimit() {
 }
 
 // ---------- Call tiles ----------
-function remoteFriend() {
-  return room ? [...room.remoteParticipants.values()][0] || null : null;
+function callPeer(id) {
+  return room ? room.remoteParticipants.get(id) || null : null;
 }
 
 function renderStage() {
   if (!currentCall || !room) return;
   const tiles = $('tiles');
-  const friendId = currentCall.otherId;
-  const friend = remoteFriend();
-  const people = [
-    {
-      id: me.id, mine: true,
-      muted: micMuted, deaf: deafened, live: sharing,
-    },
-    {
-      id: friendId, mine: false,
-      here: !!friend,
-      muted: friend ? !friend.isMicrophoneEnabled : false,
-      deaf: !!(friend && friend.attributes && friend.attributes.deafened === 'true'),
-      live: !!(friend && friend.isScreenShareEnabled),
-      mutedByMe: mutedForMe(friendId),
-      vol: friendVolume(friendId),
-    },
-  ];
+  const people = [{ id: me.id, mine: true, muted: micMuted, deaf: deafened, live: sharing }];
+  const peer = (p) => ({
+    id: p.identity, mine: false, here: true,
+    muted: !p.isMicrophoneEnabled,
+    deaf: !!(p.attributes && p.attributes.deafened === 'true'),
+    live: !!p.isScreenShareEnabled,
+    mutedByMe: mutedForMe(p.identity),
+    vol: friendVolume(p.identity),
+  });
+  room.remoteParticipants.forEach((p) => people.push(peer(p)));
+  // Still connecting to the person you called.
+  if (!room.remoteParticipants.size && !invites.size) people.push({ id: currentCall.otherId, mine: false, here: false, vol: 100 });
+  invites.forEach((v) => { if (!callPeer(v.friendId)) people.push({ id: v.friendId, mine: false, here: false, calling: !v.accepted, vol: 100 }); });
   const speaking = new Set([...tiles.querySelectorAll('.tile.speaking')].map((t) => t.dataset.uid));
   tiles.innerHTML = '';
   people.forEach((p) => {
@@ -799,11 +836,16 @@ function renderStage() {
     if (!p.mine && !p.here) {
       const w = document.createElement('span');
       w.className = 'tile-wait muted small';
-      w.textContent = 'Connecting...';
+      w.textContent = p.calling ? 'Calling...' : 'Connecting...';
       t.appendChild(w);
     }
-    t.addEventListener('click', () => openUserMenu(p.id, t));
-    t.addEventListener('contextmenu', (e) => { e.preventDefault(); openUserMenu(p.id, t); });
+    if (p.calling) {
+      t.setAttribute('aria-label', `Calling ${nameFor(p.id)}. Click to cancel.`);
+      t.addEventListener('click', () => cancelInvite(p.id));
+    } else {
+      t.addEventListener('click', () => openUserMenu(p.id, t));
+      t.addEventListener('contextmenu', (e) => { e.preventDefault(); openUserMenu(p.id, t); });
+    }
     tiles.appendChild(t);
   });
 }
@@ -814,4 +856,116 @@ function showSpeaking(speakers) {
   // While you're muted your own ring stays off, even if the mic picks something up.
   if (micMuted && me) ids.delete(me.id);
   document.querySelectorAll('#tiles .tile').forEach((t) => t.classList.toggle('speaking', ids.has(t.dataset.uid)));
+}
+
+// ---------- Adding people to a call ----------
+// Anyone in the call can add one of their friends. Each person added gets
+// their own ringing call row that points at the same room.
+function friendsToAdd() {
+  return friendships
+    .filter((f) => f.status === 'accepted')
+    .map(otherPerson)
+    .filter((id) => !callPeer(id) && ![...invites.values()].some((v) => v.friendId === id))
+    .sort((a, b) => nameFor(a).localeCompare(nameFor(b)));
+}
+
+function openAddMenu(anchor) {
+  if (!room || !currentCall) return;
+  const menu = $('user-menu');
+  if (!menu.classList.contains('hidden') && menu.dataset.uid === 'add') { hideUserMenu(); return; }
+  menu.innerHTML = '';
+  menu.dataset.uid = 'add';
+  const head = document.createElement('div');
+  head.className = 'menu-head';
+  head.textContent = 'Add to call';
+  menu.appendChild(head);
+  const full = 1 + room.remoteParticipants.size + invites.size >= MAX_IN_CALL;
+  const list = friendsToAdd();
+  if (full || !list.length) {
+    const n = document.createElement('div');
+    n.className = 'muted small menu-note';
+    n.textContent = full ? `Calls can have up to ${MAX_IN_CALL} people.` : 'Everyone on your friends list is already here.';
+    menu.appendChild(n);
+  } else {
+    list.forEach((id) => {
+      const b = menuButton(null, nameFor(id), () => { hideUserMenu(); inviteToCall(id); });
+      b.prepend(makeAvatar(id, 'sm'));
+      if (typeof statusDot === 'function') b.appendChild(statusDot(id));
+      menu.appendChild(b);
+    });
+  }
+  menuAnchor = anchor;
+  menu.classList.remove('hidden');
+  placeMenu(menu, anchor);
+  const first = menu.querySelector('button');
+  if (first) first.focus();
+}
+
+async function inviteToCall(friendId) {
+  if (!room || !currentCall || !currentCall.room) return;
+  const call = currentCall;
+  const { data, error } = await db.from('calls')
+    .insert({ caller: me.id, callee: friendId, room: call.room }).select().single();
+  if (error) { console.error(error); toast(`Couldn't add ${nameFor(friendId)}. Try again.`); return; }
+  if (currentCall !== call) { db.from('calls').update({ status: 'ended' }).eq('id', data.id).then(() => {}); return; }
+  const timer = setTimeout(() => {
+    if (!invites.has(data.id)) return;
+    invites.delete(data.id);
+    db.from('calls').update({ status: 'missed' }).eq('id', data.id).then(() => {});
+    toast(`${nameFor(friendId)} didn't answer.`);
+    renderStage();
+    endIfAlone();
+  }, RING_SECONDS * 1000);
+  invites.set(data.id, { friendId, timer });
+  renderStage();
+}
+
+function onInviteUpdate(c) {
+  const inv = invites.get(c.id);
+  if (c.status === 'ringing') return;
+  clearTimeout(inv.timer);
+  if (c.status === 'accepted') {
+    // They answered. Keep their tile until they connect (or give up after 20 seconds).
+    inv.accepted = true;
+    inv.timer = setTimeout(() => { invites.delete(c.id); renderStage(); endIfAlone(); }, 20000);
+    renderStage();
+    return;
+  }
+  invites.delete(c.id);
+  if (c.status === 'declined') toast(`${nameFor(inv.friendId)} can't talk right now.`);
+  renderStage();
+  endIfAlone();
+}
+
+// Nobody else is here and nobody is being called, so the call is over.
+function endIfAlone() {
+  if (room && currentCall && currentCall.status === 'accepted' && !room.remoteParticipants.size && !invites.size) {
+    setTimeout(() => { if (room && !room.remoteParticipants.size && !invites.size) endCall('ended', null); }, 1500);
+  }
+}
+
+function cancelInvite(friendId) {
+  invites.forEach((v, id) => {
+    if (v.friendId !== friendId) return;
+    clearTimeout(v.timer);
+    invites.delete(id);
+    db.from('calls').update({ status: 'ended' }).eq('id', id).then(() => {});
+  });
+  renderStage();
+  endIfAlone();
+}
+
+function cancelInvites() {
+  invites.forEach((v, id) => {
+    clearTimeout(v.timer);
+    if (!v.accepted) db.from('calls').update({ status: 'ended' }).eq('id', id).then(() => {});
+  });
+  invites.clear();
+}
+
+// People in a group call may not be on your friends list, so load their name and picture.
+async function ensureProfile(id) {
+  if (!/^[0-9a-f-]{36}$/i.test(id || '') || profiles[id] || (me && id === me.id)) return;
+  const { data } = await db.from('profiles').select(PROFILE_COLS).eq('id', id).maybeSingle();
+  if (data) { rememberProfile(data); renderStage(); }
 }
