@@ -1501,3 +1501,26 @@ li.friend.active .avatar[data-ring], li.friend.active .avatar[data-ring]::before
 .pcard-status { font-size: 12.5px; opacity: 0.8; }
 .menu-item .status-dot.inline { flex: 0 0 11px; }
 .menu-item .status-dot.inline + span { flex: 1; }
+
+/* ---------- Group chats ---------- */
+#sidebar h3.head-row { display: flex; align-items: center; justify-content: space-between; }
+.icon-btn.tiny { padding: 2px; margin: -2px 0; }
+.icon-btn.tiny .icon { width: 15px; height: 15px; }
+li.friend.group .muted.small { font-size: 11.5px; }
+.avatar.group-av { border-radius: calc(10px * var(--rs, 1)); }
+#group-members-btn { margin-left: 4px; }
+#chat-panel:not(.is-group) .group-only { display: none; }
+#chat-panel.is-group #chat-look-button { display: none; }
+#group-name { width: 100%; }
+#group-pick { list-style: none; margin: 6px 0 0; padding: 0; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+#group-pick li.empty { color: var(--faint); font-size: 13px; padding: 4px 2px; }
+.pick-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--radius); cursor: pointer; }
+.pick-row:hover { background: var(--raised); }
+.pick-row input { width: 16px; height: 16px; accent-color: var(--accent); flex: none; margin: 0; }
+.pick-row input:disabled + .avatar, .pick-row input:disabled ~ span { opacity: 0.45; }
+.menu-item.member-row { padding-right: 6px; }
+.menu-item.member-row > span:not(.member-remove):not(.avatar) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.member-remove { display: inline-flex; padding: 3px; border-radius: 6px; color: var(--muted); opacity: 0; }
+.menu-item.member-row:hover .member-remove, .menu-item.member-row:focus-visible .member-remove { opacity: 1; }
+.member-remove:hover { color: var(--stop); background: var(--raised); }
+.member-remove .icon { width: 14px; height: 14px; }

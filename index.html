@@ -43,6 +43,8 @@
       <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
       <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4 4h-1.8a1.7 1.7 0 0 0-1.2 2.9 1.7 1.7 0 0 1-1.2 3.1H12z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15.5" cy="7.5" r="1.2"/></symbol>
       <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
       <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
     </defs>
   </svg>
@@ -91,6 +93,13 @@
 
         <h3>Friends</h3>
         <ul id="friends-list"></ul>
+
+        <h3 class="head-row">Groups
+          <button id="new-group" class="icon-btn tiny" title="New group" aria-label="New group">
+            <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+          </button>
+        </h3>
+        <ul id="groups-list"></ul>
       </div>
 
       <div id="me-bar">
@@ -115,7 +124,7 @@
       <div id="chat-body">
       <div id="chat-empty">
         <svg class="icon big" aria-hidden="true"><use href="#i-chat"/></svg>
-        <p class="empty-title">Pick a friend to start talking</p>
+        <p class="empty-title">Pick a friend or group to start talking</p>
         <p class="muted">New here? Add someone by their username on the left.</p>
       </div>
 
@@ -123,6 +132,9 @@
         <header id="chat-header">
           <span id="chat-avatar" class="avatar"></span>
           <span id="chat-name"></span>
+          <button id="group-members-btn" class="ghost small-pill group-only" aria-haspopup="menu">
+            <svg class="icon" aria-hidden="true"><use href="#i-users"/></svg><span></span>
+          </button>
           <span class="spacer"></span>
           <button id="chat-look-button" class="icon-btn" title="Customize this chat" aria-label="Customize this chat" aria-haspopup="dialog">
             <svg class="icon" aria-hidden="true"><use href="#i-palette"/></svg>
@@ -172,6 +184,26 @@
         <button id="confirm-yes" class="danger"></button>
       </div>
     </div>
+  </div>
+
+  <!-- New group, add people, rename -->
+  <div id="group-dialog" class="overlay hidden" role="dialog" aria-labelledby="group-dialog-title">
+    <form id="group-form" class="dialog-card">
+      <h2 id="group-dialog-title">New group</h2>
+      <div id="group-name-wrap">
+        <label class="field" for="group-name">Group name</label>
+        <input id="group-name" maxlength="50" autocomplete="off" spellcheck="false" placeholder="Weekend squad">
+      </div>
+      <div id="group-pick-wrap">
+        <span class="field">Who's in it <span id="group-pick-count" class="muted small"></span></span>
+        <ul id="group-pick"></ul>
+      </div>
+      <p id="group-error" class="error"></p>
+      <div class="dialog-buttons">
+        <button type="button" id="group-cancel" class="ghost">Cancel</button>
+        <button type="submit" id="group-save" class="primary">Create group</button>
+      </div>
+    </form>
   </div>
 
   <!-- Report someone -->
@@ -588,6 +620,7 @@
   <script src="settings.js"></script>
   <script src="people.js"></script>
   <script src="presence.js"></script>
+  <script src="groups.js"></script>
   <script src="looks.js"></script>
   <script src="intro.js"></script>
   <script src="cards.js"></script>

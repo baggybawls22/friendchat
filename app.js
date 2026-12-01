@@ -186,11 +186,13 @@ async function start(user) {
   listen();
   startCalls();
   startPresence();
+  startGroups();
 }
 
 function stop() {
   stopCalls();
   stopPresence();
+  stopGroups();
   hideUserMenu();
   me = null;
   activeFriendId = null;
@@ -346,6 +348,7 @@ async function removeFriendship(id) {
 
 // ---------- Chat ----------
 async function openChat(friendId) {
+  if (typeof activeGroupId !== 'undefined' && activeGroupId) leaveGroupView();
   activeFriendId = friendId;
   unread.delete(friendId);
   renderFriends();
@@ -353,6 +356,7 @@ async function openChat(friendId) {
   $('chat-empty').classList.add('hidden');
   $('chat-panel').classList.remove('hidden');
   $('chat-name').textContent = profiles[friendId] || '';
+  $('chat-avatar').classList.remove('group-av');
   paintAvatar($('chat-avatar'), friendId);
   $('chat-avatar').querySelector('.status-dot')?.remove();
   $('chat-avatar').appendChild(statusDot(friendId));
@@ -384,6 +388,7 @@ async function openChat(friendId) {
 function closeChat() {
   hideReactBar();
   activeFriendId = null;
+  if (typeof activeGroupId !== 'undefined' && activeGroupId) leaveGroupView();
   if (typeof chatLookChanged === 'function') { closeChatLook(); chatLookChanged(); }
   $('chat-panel').classList.add('hidden');
   $('chat-empty').classList.remove('hidden');
@@ -478,8 +483,14 @@ $('message-form').addEventListener('submit', async (e) => {
   const input = $('message-input');
   const content = input.value.trim();
   const to = activeFriendId;
-  if (!content || !to) return;
+  const group = typeof activeGroupId !== 'undefined' ? activeGroupId : null;
+  if (!content || (!to && !group)) return;
   input.value = '';
+
+  if (group) {
+    try { await sendGroupMessage(group, content); } catch (err) { input.value = content; console.error(err); }
+    return;
+  }
 
   const { data, error } = await db
     .from('messages')
@@ -535,6 +546,7 @@ async function catchUp() {
   if (!me) return;
   await loadFriends();
   if (activeFriendId) await loadNewMessages(activeFriendId);
+  if (typeof activeGroupId !== 'undefined' && activeGroupId) await loadNewGroupMessages();
 }
 
 // Fetch any messages in the open chat that aren't on screen yet.
@@ -628,6 +640,7 @@ async function toggleReaction(mid, emoji) {
   list.addEventListener('mouseover', (e) => {
     const li = e.target.closest('li.msg');
     if (!li || li === bar.parentElement) return;
+    if (typeof activeGroupId !== 'undefined' && activeGroupId) return; // reactions are for one-on-one chats
     bar.dataset.mid = li.dataset.mid;
     li.appendChild(bar);
     bar.classList.remove('hidden');

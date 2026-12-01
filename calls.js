@@ -2,9 +2,9 @@
 // Uses db, me, profiles and $ from app.js.
 
 let room = null;          // the LiveKit connection while in a call
-let currentCall = null;   // { id, otherId, role: 'caller' | 'callee', status, room }
+let currentCall = null;   // { id, otherId, role: 'caller' | 'callee', status, room, group }
 const invites = new Map(); // call rows you sent to add people to this call: id -> { friendId, timer }
-const MAX_IN_CALL = 8;
+const MAX_IN_CALL = 10;
 let callChannel = null;
 let ringTimer = null;
 let ringInterval = null;
@@ -129,11 +129,11 @@ function onCallInsert(c) {
     return;
   }
 
-  currentCall = { id: c.id, otherId: c.caller, role: 'callee', status: 'ringing', room: c.room || c.id };
+  currentCall = { id: c.id, otherId: c.caller, role: 'callee', status: 'ringing', room: c.room || c.id, group: c.group_id || null };
   ensureProfile(c.caller);
   loadLiveKit().catch(() => {}); // get it ready while it rings
   updateCallButton();
-  showIncoming(c.caller, !!c.room);
+  showIncoming(c.caller, !!c.room, c.group_id);
   startRinging(true);
   ringTimer = setTimeout(() => {
     if (currentCall && currentCall.id === c.id && currentCall.status === 'ringing') {
@@ -186,9 +186,10 @@ function declineCall() {
 // ---------- The audio connection ----------
 async function joinRoom() {
   const call = currentCall;
-  showCallBar(`Connecting to ${nameOf(call.otherId)}...`, [['Hang up', () => endCall('ended', null), 'danger']]);
+  showCallBar(`Connecting to ${callTitle(call)}...`, [['Hang up', () => endCall('ended', null), 'danger']]);
 
-  const { data, error } = await db.functions.invoke('livekit-token', { body: { call_id: call.id } });
+  const body = call.id ? { call_id: call.id } : { group_id: call.group };
+  const { data, error } = await db.functions.invoke('livekit-token', { body });
   if (currentCall !== call) return;
   if (error || !data || !data.token) {
     console.error(error || data);
@@ -285,7 +286,41 @@ async function joinRoom() {
     endCall('ended', micProblem(e));
     return;
   }
-  if (currentCall === call) showInCall(call);
+  if (currentCall === call) {
+    showInCall(call);
+    // You started the group's call: ring everyone else in the group.
+    if (call.ringOthers) ringGroup(call);
+  }
+}
+
+function callTitle(call) {
+  if (call.group) {
+    const g = typeof groupById === 'function' ? groupById(call.group) : null;
+    return g ? g.name : 'the group';
+  }
+  return nameOf(call.otherId);
+}
+
+// ---------- Group chat calls ----------
+// Every group has its own voice room. Pressing Call joins it. If nobody is
+// there yet, everyone else in the group gets rung.
+async function startGroupCall(gid) {
+  if (currentCall || !gid) return;
+  const call = { id: null, otherId: null, role: 'caller', status: 'accepted', room: null, group: gid, ringOthers: false };
+  currentCall = call;
+  updateCallButton();
+  loadLiveKit().catch(() => {});
+  showCallBar(`Connecting to ${callTitle(call)}...`, [['Hang up', () => endCall('ended', null), 'danger']]);
+  const { data } = await db.functions.invoke('livekit-token', { body: { group_id: gid, peek: true } });
+  if (currentCall !== call) return;
+  call.ringOthers = !(data && data.count > 0);
+  joinRoom();
+}
+
+function ringGroup(call) {
+  const g = typeof groupById === 'function' ? groupById(call.group) : null;
+  if (!g) return;
+  g.members.filter((id) => id !== me.id && !callPeer(id)).forEach((id) => inviteToCall(id, true));
 }
 
 function micProblem(e) {
@@ -694,9 +729,10 @@ function hideCallBar() {
   $('call-bar').classList.add('hidden');
 }
 
-function showIncoming(callerId, group) {
+function showIncoming(callerId, added, groupId) {
   $('incoming-name').textContent = nameOf(callerId);
-  $('incoming-what').textContent = group ? 'is adding you to a call' : 'is calling you';
+  const g = groupId && typeof groupById === 'function' ? groupById(groupId) : null;
+  $('incoming-what').textContent = groupId ? `is calling ${g ? g.name : 'your group'}` : added ? 'is adding you to a call' : 'is calling you';
   paintAvatar($('incoming-avatar'), callerId);
   $('incoming').classList.remove('hidden');
 }
@@ -712,7 +748,10 @@ function updateCallButton() {
 
 $('incoming-accept').addEventListener('click', acceptCall);
 $('incoming-decline').addEventListener('click', declineCall);
-$('call-button').addEventListener('click', () => { if (activeFriendId) startCall(activeFriendId); });
+$('call-button').addEventListener('click', () => {
+  if (typeof activeGroupId !== 'undefined' && activeGroupId) startGroupCall(activeGroupId);
+  else if (activeFriendId) startCall(activeFriendId);
+});
 
 // ---------- Per-friend volume, mute and stream quality ----------
 // All saved on this computer and used every time you call that friend.
@@ -787,7 +826,7 @@ function renderStage() {
   });
   room.remoteParticipants.forEach((p) => people.push(peer(p)));
   // Still connecting to the person you called.
-  if (!room.remoteParticipants.size && !invites.size) people.push({ id: currentCall.otherId, mine: false, here: false, vol: 100 });
+  if (!room.remoteParticipants.size && !invites.size && currentCall.otherId) people.push({ id: currentCall.otherId, mine: false, here: false, vol: 100 });
   invites.forEach((v) => { if (!callPeer(v.friendId)) people.push({ id: v.friendId, mine: false, here: false, calling: !v.accepted, vol: 100 }); });
   const speaking = new Set([...tiles.querySelectorAll('.tile.speaking')].map((t) => t.dataset.uid));
   tiles.innerHTML = '';
@@ -862,9 +901,11 @@ function showSpeaking(speakers) {
 // Anyone in the call can add one of their friends. Each person added gets
 // their own ringing call row that points at the same room.
 function friendsToAdd() {
-  return friendships
-    .filter((f) => f.status === 'accepted')
-    .map(otherPerson)
+  // In a group's call, you can ring anyone in the group.
+  const g = currentCall && currentCall.group && typeof groupById === 'function' ? groupById(currentCall.group) : null;
+  const pool = g ? g.members.filter((id) => id !== me.id)
+    : friendships.filter((f) => f.status === 'accepted').map(otherPerson);
+  return pool
     .filter((id) => !callPeer(id) && ![...invites.values()].some((v) => v.friendId === id))
     .sort((a, b) => nameFor(a).localeCompare(nameFor(b)));
 }
@@ -884,7 +925,8 @@ function openAddMenu(anchor) {
   if (full || !list.length) {
     const n = document.createElement('div');
     n.className = 'muted small menu-note';
-    n.textContent = full ? `Calls can have up to ${MAX_IN_CALL} people.` : 'Everyone on your friends list is already here.';
+    n.textContent = full ? `Calls can have up to ${MAX_IN_CALL} people.`
+      : currentCall.group ? 'Everyone in the group is already here or being called.' : 'Everyone on your friends list is already here.';
     menu.appendChild(n);
   } else {
     list.forEach((id) => {
@@ -901,22 +943,23 @@ function openAddMenu(anchor) {
   if (first) first.focus();
 }
 
-async function inviteToCall(friendId) {
-  if (!room || !currentCall || !currentCall.room) return;
+// quiet: ringing the whole group, so don't pop up a message for each person who doesn't answer.
+async function inviteToCall(friendId, quiet) {
+  if (!room || !currentCall || (!currentCall.room && !currentCall.group)) return;
   const call = currentCall;
-  const { data, error } = await db.from('calls')
-    .insert({ caller: me.id, callee: friendId, room: call.room }).select().single();
-  if (error) { console.error(error); toast(`Couldn't add ${nameFor(friendId)}. Try again.`); return; }
+  const row = call.group ? { caller: me.id, callee: friendId, group_id: call.group } : { caller: me.id, callee: friendId, room: call.room };
+  const { data, error } = await db.from('calls').insert(row).select().single();
+  if (error) { console.error(error); if (!quiet) toast(`Couldn't add ${nameFor(friendId)}. Try again.`); return; }
   if (currentCall !== call) { db.from('calls').update({ status: 'ended' }).eq('id', data.id).then(() => {}); return; }
   const timer = setTimeout(() => {
     if (!invites.has(data.id)) return;
     invites.delete(data.id);
     db.from('calls').update({ status: 'missed' }).eq('id', data.id).then(() => {});
-    toast(`${nameFor(friendId)} didn't answer.`);
+    if (!quiet) toast(`${nameFor(friendId)} didn't answer.`);
     renderStage();
     endIfAlone();
   }, RING_SECONDS * 1000);
-  invites.set(data.id, { friendId, timer });
+  invites.set(data.id, { friendId, timer, quiet: !!quiet });
   renderStage();
 }
 
@@ -932,7 +975,7 @@ function onInviteUpdate(c) {
     return;
   }
   invites.delete(c.id);
-  if (c.status === 'declined') toast(`${nameFor(inv.friendId)} can't talk right now.`);
+  if (c.status === 'declined' && !inv.quiet) toast(`${nameFor(inv.friendId)} can't talk right now.`);
   renderStage();
   endIfAlone();
 }
