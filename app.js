@@ -185,10 +185,12 @@ async function start(user) {
   await loadFriends();
   listen();
   startCalls();
+  startPresence();
 }
 
 function stop() {
   stopCalls();
+  stopPresence();
   hideUserMenu();
   me = null;
   activeFriendId = null;
@@ -245,7 +247,9 @@ function renderFriends() {
     const label = document.createElement('span');
     label.className = 'fname';
     label.textContent = name;
-    li.append(makeAvatar(id, 'sm'), label);
+    const av = makeAvatar(id, 'sm');
+    av.appendChild(statusDot(id));
+    li.append(av, label);
     const count = unread.get(id);
     if (count) {
       li.classList.add('unread');
@@ -350,6 +354,8 @@ async function openChat(friendId) {
   $('chat-panel').classList.remove('hidden');
   $('chat-name').textContent = profiles[friendId] || '';
   paintAvatar($('chat-avatar'), friendId);
+  $('chat-avatar').querySelector('.status-dot')?.remove();
+  $('chat-avatar').appendChild(statusDot(friendId));
   updateCallButton();
   if (typeof chatLookChanged === 'function') { closeChatLook(); chatLookChanged(); } // this chat's own background and color
   hideReactBar(); // move the shared reaction bar out before clearing the list

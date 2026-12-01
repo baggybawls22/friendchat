@@ -574,6 +574,8 @@ $('share-quality').addEventListener('change', updateShareNote);
 
 // ---------- Ringing sound (made in code, no sound file needed) ----------
 function startRinging(incoming) {
+  // Do not disturb: calls still show up, but don't make a sound.
+  if (incoming && typeof myStatus !== 'undefined' && myStatus === 'dnd') return;
   stopRinging();
   try {
     ringAudio = new AudioContext();

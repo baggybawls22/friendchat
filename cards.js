@@ -82,6 +82,13 @@ function buildCard(id, over) {
   name.textContent = nameFor(id) || 'Unknown';
   paintName(name, id, 'nameStyle' in (over || {}) ? over.nameStyle : undefined);
   body.appendChild(name);
+  av.appendChild(statusDot(id));
+  const st = document.createElement('div');
+  st.className = 'pcard-status';
+  st.dataset.statusUid = id;
+  const label = () => { const v = statusFor(id); return me && id === me.id && v === 'offline' ? 'Invisible' : STATUS_TEXT[v]; };
+  st.textContent = label();
+  body.appendChild(st);
 
   if (info.bio) {
     const h = document.createElement('div');
