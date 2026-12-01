@@ -8,6 +8,11 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Startup animation (intro.js). Removed from the page as soon as it ends. -->
+  <div id="intro" aria-hidden="true">
+    <pre id="intro-art"></pre>
+    <pre id="intro-line"></pre>
+  </div>
   <!-- Moving background (Settings > Background). The dim layer keeps text readable. -->
   <div id="bg-layer" aria-hidden="true"></div>
   <div id="bg-dim" aria-hidden="true"></div>
@@ -482,6 +487,10 @@
               <span>Make gradients flow <span class="muted small">(buttons, bubbles and name colors slowly shift)</span></span>
             </label>
             <label class="check-row">
+              <input id="intro-on" type="checkbox">
+              <span>Show the startup animation</span>
+            </label>
+            <label class="check-row">
               <input id="calm-ui" type="checkbox">
               <span>Turn off all animations</span>
             </label>
@@ -579,6 +588,7 @@
   <script src="settings.js"></script>
   <script src="people.js"></script>
   <script src="looks.js"></script>
+  <script src="intro.js"></script>
   <script src="cards.js"></script>
   <script src="background.js"></script>
   <script src="walls.js"></script>

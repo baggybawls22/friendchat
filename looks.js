@@ -221,6 +221,7 @@ function renderLookTab() {
   $('msg-anim').value = L.msgAnim;
   $('grad-anim').checked = L.gradAnim;
   $('calm-ui').checked = L.calm;
+  $('intro-on').checked = savedSetting('fc-intro', 'on') !== 'off';
   $('accent-grad').checked = !!L.accent2;
   $('accent-c2').value = L.accent2 || '#33d1a4';
   $('accent-c2').disabled = !L.accent2;
@@ -255,6 +256,7 @@ $('msg-anim').addEventListener('change', (e) => {
 });
 $('grad-anim').addEventListener('change', (e) => setLook('gradAnim', e.target.checked));
 $('calm-ui').addEventListener('change', (e) => setLook('calm', e.target.checked));
+$('intro-on').addEventListener('change', (e) => saveSetting('fc-intro', e.target.checked ? 'on' : 'off'));
 $('accent-grad').addEventListener('change', (e) => {
   setLook('accent2', e.target.checked ? $('accent-c2').value : '');
   $('accent-c2').disabled = !e.target.checked;

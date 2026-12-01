@@ -1439,3 +1439,31 @@ li.friend.active .avatar[data-ring], li.friend.active .avatar[data-ring]::before
 @media (prefers-reduced-motion: reduce) {
   .avatar[data-ring], .avatar[data-ring]::before { animation: none !important; }
 }
+
+/* ---------- Startup animation ---------- */
+#intro {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  cursor: pointer;
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+#intro pre { margin: 0; font-family: "Cascadia Code", Consolas, "Courier New", monospace; }
+#intro-art {
+  font-size: clamp(9px, 2.2vw, 30px);
+  line-height: 1.05;
+  font-weight: 700;
+  background: linear-gradient(90deg, var(--accent), var(--accent2, color-mix(in srgb, var(--accent) 55%, #fff)));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 45%, transparent));
+}
+#intro-line { font-size: clamp(11px, 1.25vw, 17px); color: var(--muted); min-height: 1.4em; }
+#intro.leaving { opacity: 0; transform: scale(1.04); pointer-events: none; }
