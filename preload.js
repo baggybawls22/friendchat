@@ -31,9 +31,15 @@ contextBridge.exposeInMainWorld('appUpdate', {
   // Tells the window when a new version has downloaded and is ready to install.
   onReady: (fn) => {
     ipcRenderer.on('update:ready', (e, v) => fn(v));
-    ipcRenderer.invoke('update:status').then((v) => { if (v) fn(v); });
+    ipcRenderer.invoke('update:status').then((s) => { if (s && s.ready && !s.state) fn(s.ready); });
+  },
+  // Updating while the app opens: downloading, installing, or failed
+  onState: (fn) => {
+    ipcRenderer.on('update:state', (e, st) => fn(st));
+    ipcRenderer.invoke('update:status').then((s) => { if (s && s.state) fn(s.state); });
   },
   install: () => ipcRenderer.invoke('update:install'),
+  skip: () => ipcRenderer.invoke('update:skip'),
 });
 
 contextBridge.exposeInMainWorld('titleBar', {

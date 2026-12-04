@@ -188,6 +188,18 @@
     </div>
   </div>
 
+  <!-- Updating while the app opens -->
+  <div id="update-screen" class="hidden" role="status" aria-live="polite">
+    <div class="update-card">
+      <div class="update-mark" aria-hidden="true"></div>
+      <h2 id="update-title">Updating FriendChat</h2>
+      <p id="update-sub" class="muted">Getting the newest version ready. This only takes a moment.</p>
+      <div class="update-track"><span id="update-fill"></span></div>
+      <p id="update-pct" class="muted small">Starting download...</p>
+      <button id="update-skip" class="ghost">Skip for now</button>
+    </div>
+  </div>
+
   <!-- A new version is ready -->
   <div id="update-bar" class="hidden" role="status">
     <span id="update-text"></span>

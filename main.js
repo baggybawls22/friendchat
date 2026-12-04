@@ -227,32 +227,75 @@ ipcMain.handle('wallpaper:delete', (e, name) => {
 });
 
 // ---------- Updates ----------
-// Checks GitHub for a newer FriendChat when the app opens and every few hours.
-// New versions download in the background. The app asks before restarting, and
-// if you say later, the update installs the next time you close FriendChat.
+// Right when FriendChat opens it checks GitHub for a newer version. If there is
+// one, the window shows an "Updating" screen, downloads it, installs it quietly
+// and reopens on the new version. If there isn't (or you're offline), the app
+// just opens. Updates found later, while you're using the app, download in the
+// background and show a "ready" box instead, so nothing interrupts a chat or call.
 let updater = null;
 let updateReady = null;
+let launchPhase = true;     // still opening: install updates right away
+let updateState = null;     // { phase: 'downloading' | 'installing' | 'failed', version, percent }
+const sendUpdate = (channel, value) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, value);
+};
+const setUpdateState = (st) => { updateState = st; sendUpdate('update:state', st); };
+
 function startUpdates() {
-  if (!app.isPackaged) return; // only in the installed app, not while developing
-  try { ({ autoUpdater: updater } = require('./updater-lib.js')); } catch (e) { console.error(e); return; }
+  // Only the installed app updates itself. FC_UPDATE_TEST points a copy that's
+  // being developed at a test server, so the update screen can be tried out.
+  const testFeed = !app.isPackaged && process.env.FC_UPDATE_TEST;
+  if (!app.isPackaged && !testFeed) return;
+  try {
+    const lib = require('./updater-lib.js');
+    updater = testFeed ? new lib.NsisUpdater({ provider: 'generic', url: testFeed }) : lib.autoUpdater;
+    if (testFeed) updater.forceDevUpdateConfig = true;
+  } catch (e) { console.error(e); return; }
   updater.autoDownload = true;
   updater.autoInstallOnAppQuit = true;
+
+  updater.on('update-available', (info) => {
+    if (launchPhase) setUpdateState({ phase: 'downloading', version: info.version, percent: 0 });
+  });
+  updater.on('update-not-available', () => { launchPhase = false; });
+  updater.on('download-progress', (p) => {
+    if (updateState && updateState.phase === 'downloading') setUpdateState({ ...updateState, percent: Math.floor(p.percent || 0) });
+  });
   updater.on('update-downloaded', (info) => {
     updateReady = info.version;
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update:ready', updateReady);
+    if (launchPhase) {
+      setUpdateState({ phase: 'installing', version: info.version });
+      setTimeout(() => updater.quitAndInstall(true, true), 900);   // quiet install, then open again
+    } else {
+      sendUpdate('update:ready', updateReady);
+    }
   });
-  updater.on('error', (e) => console.error('Update check failed:', e && e.message));
-  const check = () => updater.checkForUpdates().catch(() => {});
-  setTimeout(check, 8000);
+  updater.on('error', (e) => {
+    console.error('Update failed:', e && e.message);
+    if (launchPhase && updateState) setUpdateState({ phase: 'failed', version: updateState.version });
+    launchPhase = false;
+  });
+
+  const check = () => updater.checkForUpdates().catch(() => { launchPhase = false; });
+  check();
+  // If GitHub doesn't answer quickly, open normally and let it finish in the background.
+  setTimeout(() => { if (launchPhase && !updateState) launchPhase = false; }, 10000);
   setInterval(check, 4 * 60 * 60 * 1000);
 }
 
 ipcMain.handle('app:version', () => app.getVersion());
-// The window asks once it has loaded, in case the update finished before that.
-ipcMain.handle('update:status', () => updateReady);
+// The window asks once it has loaded, in case something happened before that.
+ipcMain.handle('update:status', () => ({ ready: updateReady, state: updateState }));
 ipcMain.handle('update:install', () => {
   if (!updater || !updateReady) return false;
   setImmediate(() => updater.quitAndInstall(true, true)); // quiet install, then open FriendChat again
+  return true;
+});
+// "Skip for now": keep downloading in the background, install when the app closes.
+ipcMain.handle('update:skip', () => {
+  launchPhase = false;
+  updateState = null;
+  if (updateReady) sendUpdate('update:ready', updateReady);
   return true;
 });
 
