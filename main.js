@@ -42,6 +42,15 @@ if (!profileArg) {
   }
 }
 
+const TITLE_BAR_HEIGHT = 34;
+const HEX = /^#[0-9a-f]{6}$/i;
+// The window asks to recolor the minimize, maximize and close buttons to match its bar.
+ipcMain.handle('titlebar:set', (e, color, symbolColor) => {
+  if (!mainWindow || mainWindow.isDestroyed() || !HEX.test(color) || !HEX.test(symbolColor)) return false;
+  try { mainWindow.setTitleBarOverlay({ color, symbolColor, height: TITLE_BAR_HEIGHT }); } catch { return false; }
+  return true;
+});
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1100,
@@ -52,6 +61,10 @@ function createWindow() {
     icon: path.join(__dirname, 'icon.png'),
     title: 'FriendChat',
     autoHideMenuBar: true,
+    // The app draws its own top bar in the theme's colors. Windows still draws the
+    // real minimize, maximize and close buttons on top, in colors the app picks.
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#1b1928', symbolColor: '#ece9f6', height: TITLE_BAR_HEIGHT },
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,

@@ -1,6 +1,6 @@
 {
   "name": "friendchat",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "description": "Chat and calls with friends",
   "main": "main.js",
   "scripts": {
@@ -35,6 +35,7 @@
       "groups.js",
       "voice.js",
       "update.js",
+      "titlebar.js",
       "updater-lib.js",
       "voicefilter.js",
       "rnnoise-worklet.js",

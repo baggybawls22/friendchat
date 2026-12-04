@@ -35,3 +35,9 @@ contextBridge.exposeInMainWorld('appUpdate', {
   },
   install: () => ipcRenderer.invoke('update:install'),
 });
+
+contextBridge.exposeInMainWorld('titleBar', {
+  height: 34,
+  // Recolors the window's minimize, maximize and close buttons.
+  set: (color, symbolColor) => ipcRenderer.invoke('titlebar:set', color, symbolColor),
+});
