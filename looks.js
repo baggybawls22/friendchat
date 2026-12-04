@@ -9,7 +9,6 @@ const LOOK_DEFAULTS = {
   accent2: '', gradAnim: false,
   msgAnim: 'fade', calm: false,
   bubble: 'classic', mineRight: false, mine: '', theirs: '',
-  bar: 'match',           // title bar: 'match', 'accent', or a #color
 };
 
 function looks() {
@@ -223,10 +222,6 @@ function renderLookTab() {
   $('grad-anim').checked = L.gradAnim;
   $('calm-ui').checked = L.calm;
   $('intro-on').checked = savedSetting('fc-intro', 'on') !== 'off';
-  const bar = L.bar || 'match';
-  $('bar-select').value = bar.startsWith('#') ? 'custom' : bar;
-  if (bar.startsWith('#')) $('bar-color').value = bar;
-  $('bar-color').disabled = !bar.startsWith('#');
   $('accent-grad').checked = !!L.accent2;
   $('accent-c2').value = L.accent2 || '#33d1a4';
   $('accent-c2').disabled = !L.accent2;
@@ -262,16 +257,6 @@ $('msg-anim').addEventListener('change', (e) => {
 $('grad-anim').addEventListener('change', (e) => setLook('gradAnim', e.target.checked));
 $('calm-ui').addEventListener('change', (e) => setLook('calm', e.target.checked));
 $('intro-on').addEventListener('change', (e) => saveSetting('fc-intro', e.target.checked ? 'on' : 'off'));
-$('bar-select').addEventListener('change', (e) => {
-  const v = e.target.value;
-  $('bar-color').disabled = v !== 'custom';
-  setLook('bar', v === 'custom' ? $('bar-color').value : v);
-  if (window.syncTitleBar) window.syncTitleBar();
-});
-$('bar-color').addEventListener('input', (e) => {
-  setLook('bar', e.target.value);
-  if (window.syncTitleBar) window.syncTitleBar();
-});
 $('accent-grad').addEventListener('change', (e) => {
   setLook('accent2', e.target.checked ? $('accent-c2').value : '');
   $('accent-c2').disabled = !e.target.checked;

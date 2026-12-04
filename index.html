@@ -8,11 +8,8 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- The window's top bar (titlebar.js). Windows draws the min/max/close buttons over its right end. -->
-  <div id="titlebar" class="hidden">
-    <span class="tb-dot" aria-hidden="true"></span>
-    <span class="tb-name">FriendChat</span>
-  </div>
+  <!-- See-through strip for dragging the window (titlebar.js). Windows draws min/max/close at its right end. -->
+  <div id="titlebar" class="hidden" aria-hidden="true"></div>
   <!-- Startup animation (intro.js). Removed from the page as soon as it ends. -->
   <div id="intro" aria-hidden="true">
     <canvas id="intro-canvas"></canvas>
@@ -440,19 +437,6 @@
           <section>
             <h3>App theme</h3>
             <div id="theme-list" class="themes"></div>
-          </section>
-
-          <section>
-            <h3>Title bar</h3>
-            <p class="muted small">The bar across the top of the window, with minimize, maximize and close.</p>
-            <div class="color-row">
-              <select id="bar-select" aria-label="Title bar color">
-                <option value="match">Match the app</option>
-                <option value="accent">Accent color</option>
-                <option value="custom">Custom color</option>
-              </select>
-              <label class="color-pick">color <input id="bar-color" type="color" value="#2b2540"></label>
-            </div>
           </section>
 
           <section>

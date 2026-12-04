@@ -1552,30 +1552,27 @@ li.friend.group .muted.small { font-size: 11.5px; }
 .update-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .update-buttons button { padding: 7px 14px; }
 
-/* ---------- Window top bar ---------- */
+/* ---------- Window top bar ----------
+   There's no visible bar: the sidebar and chat run right up to the top edge.
+   A see-through strip across the top lets you drag the window (double-click to
+   maximize), and Windows draws its minimize, maximize and close buttons in the
+   top-right corner in the same color as what's behind them. */
 #titlebar {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
   height: 34px;
-  z-index: 200;               /* stays above dialogs and the startup animation */
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 150px 0 14px;    /* room on the right for Windows' buttons */
-  background: var(--panel);
-  color: var(--text);
-  font: 600 12.5px/1 var(--font-display, var(--font));
-  letter-spacing: 0.02em;
-  -webkit-app-region: drag;   /* drag the window by it; double-click to maximize */
-  user-select: none;
+  z-index: 200;
+  background: transparent;
+  -webkit-app-region: drag;
 }
 #titlebar.hidden { display: none; }
-.tb-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 60%, transparent); }
-.tb-name { opacity: 0.9; }
-html.has-titlebar body { padding-top: 34px; box-sizing: border-box; }
-html.has-titlebar #auth-screen,
-html.has-titlebar #app-screen { height: calc(100vh - 34px); }
+html.has-titlebar #sidebar { padding-top: 50px; }
+html.has-titlebar #chat { padding-top: 34px; }
+html.has-titlebar #call-bar { top: 106px; }
+/* Pop-ups stay clear of the window buttons */
 html.has-titlebar .overlay,
-html.has-titlebar #settings { top: 34px; }
+html.has-titlebar #settings,
+html.has-titlebar #incoming,
+html.has-titlebar #share-picker { padding-top: 34px; box-sizing: border-box; }

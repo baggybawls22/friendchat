@@ -1,45 +1,58 @@
-// The top bar of the window: the FriendChat name on the left, and Windows'
-// own minimize, maximize and close buttons on the right. Its color follows the
-// app theme, the accent color, or a color you pick (Settings > Appearance).
+// The window has no visible title bar: the app runs up to the top edge. A
+// see-through strip along the top drags the window, and Windows draws its own
+// minimize, maximize and close buttons in the top-right corner. This keeps those
+// buttons the same color as whatever is behind them, so they blend in.
 (function () {
   if (!window.titleBar) return;               // only in the desktop app
   const root = document.documentElement;
-  const bar = $('titlebar');
+  const strip = $('titlebar');
   root.classList.add('has-titlebar');
-  bar.classList.remove('hidden');
+  strip.classList.remove('hidden');
 
-  // Any CSS color to #rrggbb
-  const probe = document.createElement('span');
-  probe.style.display = 'none';
-  document.body.appendChild(probe);
-  const toHex = (css) => {
-    probe.style.color = '';
-    probe.style.color = css;
-    const m = getComputedStyle(probe).color.match(/\d+(\.\d+)?/g);
-    if (!m) return '#1b1928';
-    return '#' + m.slice(0, 3).map((v) => Math.round(+v).toString(16).padStart(2, '0')).join('');
+  const parse = (css) => {
+    const m = (css || '').match(/[\d.]+/g);
+    if (!m || m.length < 3) return null;
+    return [+m[0], +m[1], +m[2], m.length > 3 ? +m[3] : 1];
+  };
+  const hex = (c) => '#' + c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+
+  // The color showing at a point: blends see-through layers (like the dimmed
+  // backdrop behind Settings) down to the first solid one.
+  const colorAt = (x, y) => {
+    let out = [0, 0, 0], left = 1;
+    for (const el of document.elementsFromPoint(x, y)) {
+      if (el === strip) continue;
+      const c = parse(getComputedStyle(el).backgroundColor);
+      if (c && c[3] > 0) {
+        const a = c[3] * left;
+        out = out.map((v, i) => v + c[i] * a);
+        left *= 1 - c[3];
+      }
+      if (left < 0.02) break;
+    }
+    if (left > 0) {
+      const base = parse(getComputedStyle(document.body).backgroundColor) || [21, 19, 31, 1];
+      out = out.map((v, i) => v + base[i] * left);
+    }
+    return out;
   };
 
   let last = '';
   const sync = () => {
-    const pick = looks().bar || 'match';
-    const cs = getComputedStyle(root);
-    const bg = toHex(pick === 'accent' ? cs.getPropertyValue('--accent').trim()
-      : /^#[0-9a-f]{6}$/i.test(pick) ? pick
-      : cs.getPropertyValue('--panel').trim());
-    const fg = pick === 'match' ? toHex(cs.getPropertyValue('--text').trim()) : readableOn(bg);
-    const key = bg + fg;
+    const bg = colorAt(window.innerWidth - 70, 17);
+    const lum = (bg[0] * 299 + bg[1] * 587 + bg[2] * 114) / 1000;
+    const fg = lum > 150 ? '#14121c' : hex(parse(getComputedStyle(document.body).color) || [236, 233, 246]);
+    const key = hex(bg) + fg;
     if (key === last) return;
     last = key;
-    bar.style.background = bg;
-    bar.style.color = fg;
-    window.titleBar.set(bg, fg).catch(() => {});
+    window.titleBar.set(hex(bg), fg).catch(() => {});
   };
 
-  // Themes, accents and looks all change attributes on <html>; follow them.
+  // Re-check when themes change, pop-ups open or close, or a chat opens.
   let pending = 0;
-  new MutationObserver(() => { cancelAnimationFrame(pending); pending = requestAnimationFrame(sync); })
-    .observe(root, { attributes: true });
+  const later = () => { cancelAnimationFrame(pending); pending = requestAnimationFrame(sync); };
+  new MutationObserver(later).observe(root, { attributes: true, subtree: true, attributeFilter: ['class', 'style', 'data-theme', 'data-bg'] });
+  window.addEventListener('resize', later);
   window.syncTitleBar = sync;
   sync();
 })();
