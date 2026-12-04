@@ -70,7 +70,7 @@ let settingsTab = 'profile';
 
 // Only the open tab is filled in, so Settings stays light.
 function showSettingsTab(tab) {
-  if (settingsTab === 'voice' && tab !== 'voice') { stopMicMeter(); watchDevices(false); }
+  if (settingsTab === 'voice' && tab !== 'voice') { stopListening(); stopMicMeter(); watchDevices(false); }
   if (settingsTab === 'look' && tab !== 'look') { stopBgPreview(); $('bg-list').innerHTML = ''; $('font-list').innerHTML = ''; }
   settingsTab = tab;
   document.querySelectorAll('.settings-nav [data-tab]').forEach((b) => {
@@ -112,6 +112,7 @@ function openSettings(tab) {
 
 function closeSettings() {
   $('settings').classList.add('hidden');
+  stopListening();
   stopMicMeter();
   watchDevices(false);
   stopBgPreview();
@@ -284,26 +285,36 @@ $('pic-upload').addEventListener('click', () => $('pic-file').click());
 $('pic-file').addEventListener('change', (e) => uploadPicture(e.target.files[0]));
 $('pic-remove').addEventListener('click', removePicture);
 
-// ---------- Voice: microphone, speakers, volume, noise suppression ----------
+// ---------- Voice: microphone, speakers, volume, voice isolation ----------
 // Saved on this computer. calls.js reads them when a call starts.
 function voicePrefs() {
   return {
     mic: savedSetting('fc-mic', ''),          // '' means the Windows default
     speaker: savedSetting('fc-speaker', ''),
     volume: Number(savedSetting('fc-volume', '100')),
-    noise: savedSetting('fc-noise', 'on') === 'on',
+    iso: voiceMode(),
   };
 }
 
 let meterStream = null;
 let meterCtx = null;
 let meterFrame = 0;
+let meterFilter = null;
+let micListening = false;
+
+const ISO_HELP = {
+  off: 'No cleanup. Everything your mic picks up goes through.',
+  basic: 'The noise cleanup built into Windows. Handles steady hum, not much else.',
+  strong: 'An AI filter that keeps your voice and removes fans, typing, traffic and TV. Light on your computer.',
+  max: 'A newer AI filter that removes even more noise, but it can make some voices sound thinner. Try it with Hear yourself. Uses more of your computer.',
+};
 
 async function openVoiceSettings() {
   const v = voicePrefs();
   $('output-volume').value = String(v.volume);
   $('output-volume-value').textContent = v.volume + '%';
-  $('noise-toggle').checked = v.noise;
+  $('iso-select').value = v.iso;
+  $('iso-help').textContent = ISO_HELP[v.iso];
   $('voice-status').textContent = '';
   await startMicMeter();   // also unlocks the real device names
   await fillDeviceLists();
@@ -340,12 +351,7 @@ async function fillDeviceLists() {
 }
 
 function micConstraints(v) {
-  return {
-    deviceId: v.mic ? { exact: v.mic } : undefined,
-    echoCancellation: v.noise,
-    noiseSuppression: v.noise,
-    autoGainControl: v.noise,
-  };
+  return { ...voiceConstraints(v.iso), deviceId: v.mic ? { exact: v.mic } : undefined };
 }
 
 // The bar under the microphone menu moves when you talk.
@@ -368,10 +374,28 @@ async function startMicMeter() {
     bar.style.width = '0%';
     return;
   }
-  meterCtx = new AudioContext();
-  const analyser = meterCtx.createAnalyser();
+  // The meter (and Hear yourself) go through the same filter your friends hear.
+  const ctx = new AudioContext({ sampleRate: 48000 });
+  meterCtx = ctx;
+  const analyser = ctx.createAnalyser();
   analyser.fftSize = 512;
-  meterCtx.createMediaStreamSource(meterStream).connect(analyser);
+  let out = ctx.createMediaStreamSource(meterStream);
+  if (v.iso === 'strong' || v.iso === 'max') {
+    try {
+      const node = await makeFilterNode(ctx, v.iso);
+      if (meterCtx !== ctx) { node.destroy && node.destroy(); return; }
+      meterFilter = node;
+      out = out.connect(node);
+    } catch (e) {
+      console.error(e);
+      $('voice-status').textContent = "Voice isolation couldn't start on this computer. Try Basic.";
+    }
+  }
+  out.connect(analyser);
+  if (micListening) {
+    try { if (v.speaker && ctx.setSinkId) await ctx.setSinkId(v.speaker); } catch {}
+    out.connect(ctx.destination);
+  }
   const data = new Float32Array(analyser.fftSize);
   const tick = () => {
     analyser.getFloatTimeDomainData(data);
@@ -388,6 +412,7 @@ async function startMicMeter() {
 function stopMicMeter() {
   cancelAnimationFrame(meterFrame);
   if (meterStream) { meterStream.getTracks().forEach((t) => t.stop()); meterStream = null; }
+  if (meterFilter) { try { meterFilter.destroy && meterFilter.destroy(); } catch {} meterFilter = null; }
   if (meterCtx) { meterCtx.close().catch(() => {}); meterCtx = null; }
   const bar = $('mic-meter');
   if (bar) bar.style.width = '0%';
@@ -439,21 +464,40 @@ $('output-volume').addEventListener('input', (e) => {
   applyCallVolume();
 });
 
-$('noise-toggle').addEventListener('change', async (e) => {
-  saveSetting('fc-noise', e.target.checked ? 'on' : 'off');
+$('iso-select').addEventListener('change', async (e) => {
+  const mode = e.target.value;
+  saveSetting('fc-voice-iso', mode);
+  $('iso-help').textContent = ISO_HELP[mode];
+  $('voice-status').textContent = '';
   startMicMeter();
   if (room) {
     const pub = room.localParticipant.getTrackPublication(LivekitClient.Track.Source.Microphone);
-    const v = voicePrefs();
     if (pub && pub.track) {
       try {
-        await pub.track.restartTrack({
-          deviceId: v.mic || undefined,
-          echoCancellation: v.noise, noiseSuppression: v.noise, autoGainControl: v.noise,
-        });
+        if (pub.track.getProcessor && pub.track.getProcessor()) await pub.track.stopProcessor();
+        await pub.track.restartTrack(voiceConstraints(mode, voicePrefs().mic));
       } catch (err) { console.error(err); }
+      await applyVoiceFilter(room);
     }
   }
+});
+
+function stopListening() {
+  micListening = false;
+  const b = $('mic-listen');
+  b.setAttribute('aria-pressed', 'false');
+  b.textContent = 'Hear yourself';
+}
+
+// Play your own mic back to you, through the filter, so you can hear the difference.
+// Use headphones, or it will echo.
+$('mic-listen').addEventListener('click', (e) => {
+  micListening = !micListening;
+  e.currentTarget.setAttribute('aria-pressed', String(micListening));
+  e.currentTarget.textContent = micListening ? 'Stop hearing yourself' : 'Hear yourself';
+  if (micListening) $('voice-status').textContent = 'Wear headphones so it doesn\'t echo.';
+  else $('voice-status').textContent = '';
+  startMicMeter();
 });
 
 $('speaker-test').addEventListener('click', playTestSound);

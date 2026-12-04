@@ -207,10 +207,7 @@ async function joinRoom() {
   const v = voicePrefs();
   const r = new LivekitClient.Room({
     // Your microphone, speakers and noise settings from Settings > Voice.
-    audioCaptureDefaults: {
-      deviceId: v.mic || undefined,
-      echoCancellation: v.noise, noiseSuppression: v.noise, autoGainControl: v.noise,
-    },
+    audioCaptureDefaults: voiceConstraints(voiceMode(), v.mic),
     audioOutput: v.speaker ? { deviceId: v.speaker } : undefined,
     // Plays voices through a volume control that can go above 100%.
     webAudioMix: true,
@@ -279,6 +276,7 @@ async function joinRoom() {
     micMuted = false;
     deafened = false;
     await r.localParticipant.setMicrophoneEnabled(true);
+    await applyVoiceFilter(r);
     r.remoteParticipants.forEach((p) => ensureProfile(p.identity));
     sendMyState();
   } catch (e) {

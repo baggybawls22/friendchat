@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: fcbg: https://yjnzxcletpmjwjpgutvg.supabase.co https://cdn.pixabay.com; media-src 'self' blob: mediastream: fcbg: https://cdn.pixabay.com; connect-src https://*.supabase.co wss://*.supabase.co https://*.livekit.cloud wss://*.livekit.cloud">
+        content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob: fcbg: https://yjnzxcletpmjwjpgutvg.supabase.co https://cdn.pixabay.com; media-src 'self' blob: mediastream: fcbg: https://cdn.pixabay.com; connect-src https://*.supabase.co wss://*.supabase.co https://*.livekit.cloud wss://*.livekit.cloud">
   <title>FriendChat</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -564,6 +564,18 @@
               <div class="voice-control">
                 <select id="mic-select"></select>
                 <div class="meter" title="Talk to test your microphone"><span id="mic-meter"></span></div>
+                <button id="mic-listen" class="ghost" aria-pressed="false">Hear yourself</button>
+              </div>
+
+              <label for="iso-select">Voice isolation</label>
+              <div class="voice-control">
+                <select id="iso-select">
+                  <option value="off">Off</option>
+                  <option value="basic">Basic</option>
+                  <option value="strong">Strong</option>
+                  <option value="max">Maximum</option>
+                </select>
+                <p id="iso-help" class="muted small"></p>
               </div>
 
               <label for="speaker-select">Speakers</label>
@@ -578,10 +590,6 @@
                 <span id="output-volume-value" class="vol-value">100%</span>
               </div>
             </div>
-            <label class="check-row">
-              <input id="noise-toggle" type="checkbox">
-              <span>Noise suppression and echo cancellation <span class="muted small">(cuts background noise and stops echo when you're not on headphones)</span></span>
-            </label>
             <p id="voice-status" class="muted small"></p>
           </section>
         </div>
@@ -617,6 +625,7 @@
   <script src="config.js"></script>
   <script src="app.js"></script>
   <script src="calls.js"></script>
+  <script src="voice.js"></script>
   <script src="settings.js"></script>
   <script src="people.js"></script>
   <script src="presence.js"></script>
