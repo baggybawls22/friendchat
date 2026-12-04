@@ -1456,21 +1456,8 @@ li.friend.active .avatar[data-ring], li.friend.active .avatar[data-ring]::before
 }
 #intro pre { margin: 0; font-family: "Cascadia Code", Consolas, "Courier New", monospace; }
 #intro { background: #050806; gap: 10px; transition: opacity 0.25s ease, transform 0.25s ease; }
-#intro-stage { position: relative; }
-#intro-stage pre { font-size: var(--intro-fs, 8px); line-height: 1; letter-spacing: 0; white-space: pre; }
-#intro-stage pre + pre { position: absolute; inset: 0; }
-#intro-forest { color: color-mix(in srgb, #4f7a5c 70%, var(--muted)); opacity: 0.85; }
-#intro-art {
-  font-weight: 600;
-  background: linear-gradient(180deg,
-    color-mix(in srgb, var(--accent) 30%, #e4ecd2) 0%,
-    color-mix(in srgb, var(--accent) 40%, #9fbf8f) 45%,
-    color-mix(in srgb, var(--accent) 25%, #3e5a45) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-#intro-eyes { color: #ffc24a; font-weight: 700; text-shadow: 0 0 6px #ff9a1f, 0 0 14px rgba(255, 140, 20, 0.6); }
+#intro-canvas { display: block; position: absolute; inset: 0; }
+#intro-line { position: absolute; bottom: 5vh; left: 0; right: 0; text-align: center; text-shadow: 0 0 18px rgba(0, 0, 0, 0.9); }
 #intro-line {
   font-size: clamp(14px, 1.7vw, 22px);
   font-weight: 700;
