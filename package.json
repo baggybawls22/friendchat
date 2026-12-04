@@ -1,6 +1,6 @@
 {
   "name": "friendchat",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "description": "Chat and calls with friends",
   "main": "main.js",
   "scripts": {
@@ -34,6 +34,8 @@
       "presence.js",
       "groups.js",
       "voice.js",
+      "update.js",
+      "updater-lib.js",
       "voicefilter.js",
       "rnnoise-worklet.js",
       "gtcrn-worklet.js",
@@ -50,6 +52,12 @@
       "!node_modules/**/*",
       "node_modules/@supabase/supabase-js/dist/umd/supabase.js",
       "node_modules/livekit-client/dist/livekit-client.umd.js"
+    ],
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://github.com/baggybawls22/friendchat/releases/latest/download"
+      }
     ],
     "asar": true,
     "compression": "maximum",
@@ -79,8 +87,7 @@
     },
     "electronLanguages": [
       "en-US"
-    ],
-    "publish": null
+    ]
   },
   "repository": {
     "type": "git",

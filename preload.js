@@ -25,3 +25,13 @@ contextBridge.exposeInMainWorld('appMemory', {
   // Lets go of cached pictures and fonts that are no longer on screen.
   trim: () => webFrame.clearCache(),
 });
+
+contextBridge.exposeInMainWorld('appUpdate', {
+  version: () => ipcRenderer.invoke('app:version'),
+  // Tells the window when a new version has downloaded and is ready to install.
+  onReady: (fn) => {
+    ipcRenderer.on('update:ready', (e, v) => fn(v));
+    ipcRenderer.invoke('update:status').then((v) => { if (v) fn(v); });
+  },
+  install: () => ipcRenderer.invoke('update:install'),
+});

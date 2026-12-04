@@ -213,6 +213,36 @@ ipcMain.handle('wallpaper:delete', (e, name) => {
   return true;
 });
 
+// ---------- Updates ----------
+// Checks GitHub for a newer FriendChat when the app opens and every few hours.
+// New versions download in the background. The app asks before restarting, and
+// if you say later, the update installs the next time you close FriendChat.
+let updater = null;
+let updateReady = null;
+function startUpdates() {
+  if (!app.isPackaged) return; // only in the installed app, not while developing
+  try { ({ autoUpdater: updater } = require('./updater-lib.js')); } catch (e) { console.error(e); return; }
+  updater.autoDownload = true;
+  updater.autoInstallOnAppQuit = true;
+  updater.on('update-downloaded', (info) => {
+    updateReady = info.version;
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update:ready', updateReady);
+  });
+  updater.on('error', (e) => console.error('Update check failed:', e && e.message));
+  const check = () => updater.checkForUpdates().catch(() => {});
+  setTimeout(check, 8000);
+  setInterval(check, 4 * 60 * 60 * 1000);
+}
+
+ipcMain.handle('app:version', () => app.getVersion());
+// The window asks once it has loaded, in case the update finished before that.
+ipcMain.handle('update:status', () => updateReady);
+ipcMain.handle('update:install', () => {
+  if (!updater || !updateReady) return false;
+  setImmediate(() => updater.quitAndInstall(true, true)); // quiet install, then open FriendChat again
+  return true;
+});
+
 app.whenReady().then(() => {
   if (isSecondCopy) return;
   // Serves your background file. Only files in the wallpapers folder, nothing else.
@@ -262,6 +292,7 @@ app.whenReady().then(() => {
   });
 
   createWindow();
+  startUpdates();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

@@ -186,6 +186,16 @@
     </div>
   </div>
 
+  <!-- A new version is ready -->
+  <div id="update-bar" class="hidden" role="status">
+    <span id="update-text"></span>
+    <span class="muted small">Restarting takes a few seconds.</span>
+    <div class="update-buttons">
+      <button id="update-later" class="ghost">Later</button>
+      <button id="update-now" class="primary">Restart now</button>
+    </div>
+  </div>
+
   <!-- New group, add people, rename -->
   <div id="group-dialog" class="overlay hidden" role="dialog" aria-labelledby="group-dialog-title">
     <form id="group-form" class="dialog-card">
@@ -325,6 +335,7 @@
         <button role="tab" data-tab="chat">Chat</button>
         <button role="tab" data-tab="voice">Voice</button>
         <button role="tab" data-tab="privacy">Privacy</button>
+        <p id="app-version" class="muted small app-version"></p>
       </nav>
       <div class="settings-body">
         <div class="settings-head">
@@ -635,5 +646,6 @@
   <script src="cards.js"></script>
   <script src="background.js"></script>
   <script src="walls.js"></script>
+  <script src="update.js"></script>
 </body>
 </html>
