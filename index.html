@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob: fcbg: https://yjnzxcletpmjwjpgutvg.supabase.co https://cdn.pixabay.com; media-src 'self' blob: mediastream: fcbg: https://cdn.pixabay.com; connect-src https://*.supabase.co wss://*.supabase.co https://*.livekit.cloud wss://*.livekit.cloud">
+        content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self'; img-src 'self' data: blob: fcbg: https://yjnzxcletpmjwjpgutvg.supabase.co https://cdn.pixabay.com; media-src 'self' blob: mediastream: fcbg: https://cdn.pixabay.com; connect-src blob: data: https://integrations.livekit.io https://*.supabase.co wss://*.supabase.co https://*.livekit.cloud wss://*.livekit.cloud">
   <title>FriendChat</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -599,6 +599,7 @@
                   <option value="basic">Basic</option>
                   <option value="strong">Strong</option>
                   <option value="max">Maximum</option>
+                  <option value="best">Best (Krisp)</option>
                 </select>
                 <p id="iso-help" class="muted small"></p>
               </div>

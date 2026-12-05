@@ -306,7 +306,8 @@ const ISO_HELP = {
   off: 'No cleanup. Everything your mic picks up goes through.',
   basic: 'The noise cleanup built into Windows. Handles steady hum, not much else.',
   strong: 'An AI filter that keeps your voice and removes fans, typing, traffic and TV. Light on your computer.',
-  max: 'A newer AI filter that removes even more noise, but it can make some voices sound thinner. Try it with Hear yourself. Uses more of your computer.',
+  max: 'A newer AI filter that removes even more noise, like loud keyboards and people talking nearby. Uses more of your computer.',
+  best: 'Krisp, the noise cancellation Discord has used. The strongest option, and it runs in calls. If it can\'t start, Maximum takes over. The mic test here previews Maximum.',
 };
 
 async function openVoiceSettings() {
@@ -380,12 +381,13 @@ async function startMicMeter() {
   const analyser = ctx.createAnalyser();
   analyser.fftSize = 512;
   let out = ctx.createMediaStreamSource(meterStream);
-  if (v.iso === 'strong' || v.iso === 'max') {
+  if (v.iso === 'strong' || v.iso === 'max' || v.iso === 'best') {
     try {
-      const node = await makeFilterNode(ctx, v.iso);
+      const [first, last, node] = await makeVoiceChain(ctx, v.iso);
       if (meterCtx !== ctx) { node.destroy && node.destroy(); return; }
       meterFilter = node;
-      out = out.connect(node);
+      out.connect(first);
+      out = last;
     } catch (e) {
       console.error(e);
       $('voice-status').textContent = "Voice isolation couldn't start on this computer. Try Basic.";
