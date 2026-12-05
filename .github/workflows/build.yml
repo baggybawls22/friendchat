@@ -15,6 +15,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Krisp noise cancellation for calls (LiveKit's add-on, too big to keep in the repo)
+      - run: |
+          npm install --no-save @livekit/krisp-noise-filter@0.4.6
+          cp node_modules/@livekit/krisp-noise-filter/dist/index.umd.cjs krisp.js
       - run: npm run dist
       - name: Publish the installer
         uses: softprops/action-gh-release@v2
